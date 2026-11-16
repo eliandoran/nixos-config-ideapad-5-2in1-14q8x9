@@ -3,5 +3,6 @@
 {
   imports = [
     ./platform.nix
+    ./firmware.nix
   ];
 }

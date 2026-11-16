@@ -6,13 +6,14 @@ Guidance for Claude Code when working in this repository.
 
 A NixOS flake for one machine: the Lenovo IdeaPad 5 2-in-1 14Q8X9 (machine type 83GH), a Snapdragon X Plus (X1P42100, aarch64) convertible. The goal is a configuration that anyone with this laptop can use, so the repository is written to be public.
 
-It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot; the device tree, firmware hookup, sensors and the kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
+It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot and an optional hookup for the Lenovo firmware the owner extracts from Windows (`nix run .#extract-firmware`); the device tree, sensors and the kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
 
 ## Documentation
 
 Read the relevant file before working in its area, and update it when a finding changes.
 
 - `docs/platform-settings.md`: what `modules/platform.nix` took from x1e-nixos-config, what it left out, how each setting was checked, and how to test a change.
+- `docs/firmware.md`: the Lenovo DSP and GPU firmware: why it cannot be shipped, how `tools/extract-firmware.sh` takes it from the Windows DriverStore, how a configuration supplies it to `modules/firmware.nix`, and why none of it goes into the initrd.
 - `docs/sensors.md`: accelerometers, tablet mode and rotation. A working but unpackaged recipe, the embedded controller findings, the ways the investigation froze the machine, and the Surface Pro 11 project's packaging lessons.
 - `docs/lid-switch.md`: why closing the lid is not detected, and the untested one-line kernel fix.
 - `docs/display.md`: the internal panel, the kernel fixes made for brightness and colour depth, and the upstream HDR work that overlaps them.

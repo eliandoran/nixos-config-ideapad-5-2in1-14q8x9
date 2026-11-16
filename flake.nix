@@ -18,6 +18,20 @@
       # Hardware support for the 83GH, to be imported by a system configuration.
       nixosModules.default = ./modules;
 
+      # Tools, run with `nix run .#<name>`.
+      packages.${system} = {
+        # Copies the Lenovo DSP and GPU firmware out of a Windows install, for
+        # hardware.ideapad-83gh.firmware. See docs/firmware.md.
+        extract-firmware = pkgs.writeShellApplication {
+          name = "extract-firmware";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.gnused
+          ];
+          text = builtins.readFile ./tools/extract-firmware.sh;
+        };
+      };
+
       # `nix fmt`
       formatter.${system} = pkgs.nixfmt-tree;
     };

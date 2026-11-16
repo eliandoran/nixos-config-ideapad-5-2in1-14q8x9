@@ -52,7 +52,6 @@ Not part of x1e-nixos-config, and not yet in this repository:
 
 - The device tree itself. It is not in mainline. The private configuration compiles the 83GH DTS from jglathe/linux_ms_dev_kit out-of-tree against the running kernel's sources and sets `hardware.deviceTree.name` and `dtbSource`.
 - Five more initrd modules that this model needs and upstream's list lacks: `phy_nxp_ptn3222`, `phy_qcom_qmp_usb` and `gpio_sbu_mux` for the USB-A and multiport controller, and `simple_bridge` and `display_connector` because the display driver only binds once every DisplayPort output's bridge chain is present, including the HDMI bridge.
-- Lenovo-signed DSP and GPU firmware, which may not be committed here.
 - Boot layout: Linux cannot write EFI variables on this machine.
 
 ## How to check a change to the module
