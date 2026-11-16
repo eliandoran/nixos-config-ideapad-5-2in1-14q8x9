@@ -86,7 +86,9 @@ Booted on 2026-11-16: `linux_latest` 7.3.4 with the kernel fixes and the trimmed
 - The panel's primary plane scans out an `XRGB2101010` framebuffer: mutter renders 10 bits per colour (`drm_info`).
 - The link runs at 30 bits per pixel from boot, on two lanes at 5.4 Gbit/s (`dp_debug` in the msm DisplayPort debugfs directory). Without the series that needed a suspend and resume.
 - mutter lists `default, sdr-native, bt2100` for the built-in display (`gdctl show --verbose`): the HDR switch is offered.
-- HDR switched on in GNOME Settings: `Colorspace = BT2020_RGB`, an `HDR_OUTPUT_METADATA` blob attached, the link still at 30 bits per pixel and the plane still `XRGB2101010`. mutter set the backlight to its maximum, 2012 with the brightness cap, and dims through its reference white instead. Not yet checked: HDR content, rotation, suspend and resume, the brightness slider in HDR.
+- HDR switched on in GNOME Settings: `Colorspace = BT2020_RGB`, an `HDR_OUTPUT_METADATA` blob attached, the link still at 30 bits per pixel and the plane still `XRGB2101010`. mutter set the backlight to its maximum, 2012 with the brightness cap, and dims through its reference white instead. Not yet checked: rotation, suspend and resume, the brightness slider in HDR.
+- HDR video works end to end: an HDR10 clip (VP9 profile 2, 10-bit, PQ, BT.2020, 1080p at 60 frames per second) played full screen on the panel with `mpv --vo=gpu-next --target-colorspace-hint=yes`. mutter told mpv the surface's preferred description is PQ with a reference white of 203 cd/m², and the highlights showed clearly brighter than SDR white (owner, by eye). mpv dropped 50 of about 2400 frames: the video is decoded in software, as `qcom_iris` is blacklisted (`modules/platform.nix`).
+- YouTube HDR videos have to be fetched with yt-dlp (format filter `dynamic_range=HDR10`); mpv's direct streaming of them, and yt-dlp's ffmpeg-based partial downloads, were refused with HTTP 403.
 - mutter announces `wp_color_manager_v1` with PQ and BT.2020; the panel's output reports BT.2020 primaries, PQ and a reference white of 203 cd/m², the HDMI monitor sRGB with gamma 2.2 (`wayland-info`).
 - Firefox 152.0.5 (Wayland, `gfx.color_management.hdr` on) does not report an HDR display: `matchMedia('(dynamic-range: high)')` stays false. With `gfx.color_management.hdr.force_enabled` as well, it was disconnected by mutter twice within a minute of starting, for a protocol error: "zwp_linux_buffer_params_v1: mismatching modifier between planes", a multi-plane buffer whose planes declare different modifiers. A Firefox fault on this GPU, not the kernel's. Leave `force_enabled` off.
 - The external monitor, through the HDMI bridge, runs at 24 bits per pixel (3840x1080 at 120 Hz) with `default, sdr-native`, and its plane is also 10-bit; the series caps a bridge chain that does not report a depth at 8 bits per colour.
@@ -115,6 +117,6 @@ FadyAckad/fedora-linux-surface-pro-11, `docs/display.md` and `docs/kernel-patche
 ## Open points
 
 1. Measure the link after a cold boot without the colour-depth fix: lanes, rate and bits per pixel, from the DisplayPort driver's debugfs files.
-2. With the HDR series: switch HDR on, and check `Colorspace`, the metadata blob and the picture; then suspend and resume, USB-C displays, and the brightness range, which the series must not disturb.
+2. With the HDR series and HDR on: rotation (mutter 51.0 and 51.1 drop HDR on rotation; 50.2 is untested), suspend and resume, USB-C displays, the brightness slider, and the login screen after an HDR session.
 3. Record what an external display reaches over HDMI and over USB-C.
 4. Check for a black second at the login screen and when Night Light toggles.
