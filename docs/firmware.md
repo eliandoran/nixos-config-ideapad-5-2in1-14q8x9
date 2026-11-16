@@ -25,9 +25,11 @@ Windows keeps every installed driver version under `C:\Windows\System32\DriverSt
 
 | Package | Files |
 |---|---|
-| `qcsubsys_ext_adsp8380` | `qcadsp8380.mbn`, `adsp_dtbs.elf`, `adspr.jsn`, `adsps.jsn`, `adspua.jsn`, `battmgr.jsn` |
-| `qcnspmcdm_ext_cdsp8380` | `qccdsp8380.mbn`, `cdsp_dtbs.elf`, `cdspr.jsn` |
+| `qcsubsys_ext_adsp8380` | `qcadsp8380.mbn`, `adsp_dtbs.elf` |
+| `qcnspmcdm_ext_cdsp8380` | `qccdsp8380.mbn`, `cdsp_dtbs.elf` |
 | `qcdx8380` | `qcdxkmsucpurwa.mbn` (GPU zap shader), `qcvss8380_pa.mbn` (video) |
+
+The packages also hold `.jsn` files, maps for a userspace pd-mapper. They are not taken; see below.
 
 The CDSP firmware used to be in `qcsubsys_ext_cdsp8380`; on the tested laptop the newest version of that package carries none. **Measured**, on 2026-11-13.
 
@@ -49,7 +51,7 @@ nix run .#extract-firmware -- /run/media/$USER/Windows ./firmware
 
 Run from WSL, the script is untested.
 
-Tested on 2026-11-16 against the laptop's own Windows partition, unlocked and mounted from NixOS. The DriverStore held one version of the ADSP package, one of the CDSP package and three of `qcdx8380`, plus two of the older `qcsubsys_ext_cdsp8380`, one of them still with CDSP firmware. The script took the newest of each package it uses, and its 11 files matched a copy taken by hand from the same install byte for byte. **Measured.** Also tested against a mock DriverStore with UTF-16 INFs and an older decoy version.
+Tested on 2026-11-16 against the laptop's own Windows partition, unlocked and mounted from NixOS. The DriverStore held one version of the ADSP package, one of the CDSP package and three of `qcdx8380`, plus two of the older `qcsubsys_ext_cdsp8380`, one of them still with CDSP firmware. The script took the newest of each package it uses, and its files matched a copy taken by hand from the same install byte for byte. **Measured.** Also tested against a mock DriverStore with UTF-16 INFs and an older decoy version.
 
 ## Supplying it to the configuration
 
@@ -57,7 +59,7 @@ Tested on 2026-11-16 against the laptop's own Windows partition, unlocked and mo
 hardware.ideapad-83gh.firmware = ./firmware;
 ```
 
-The module copies the six files the device tree names, fails the build if one is missing, and also copies the `.jsn` files when they are present. When the option is unset, the system still builds and boots, without the features above, and evaluation prints a warning.
+The module copies the six files the device tree names and fails the build if one is missing. When the option is unset, the system still builds and boots, without the features above, and evaluation prints a warning.
 
 A path like `./firmware` must be inside the configuration's flake, which means committing the files to it. That is fine in a private repository. A configuration that is public adds the directory to the Nix store by hand and refers to it by hash:
 
@@ -87,13 +89,22 @@ Either way, the files end up in the system closure. Do not push it to a public b
 ## What was decided, and how it is known
 
 - **Not in the initrd.** The DSPs and the GPU request their firmware after switch-root: switch-root at 3.5 s, CDSP at 5.56 s, ADSP at 5.72 s, GPU microcode at 5.78 s. **Measured**, on kernel 7.3.4. The 83HL and x1e projects put the firmware into the initrd anyway.
-- **`.jsn` files optional.** They are maps for a userspace pd-mapper, and the stock kernel runs the in-kernel one (`qcom_pd_mapper` loaded, no userspace service). That they are not needed is **inferred**, following the Surface Pro 11 project, which dropped them.
-- **Video firmware required.** Nothing requests it while `qcom_iris` is blacklisted (**measured**), but the device tree names it, and it comes from the same package as the zap shader.
+- **Which files are used.** Checked on 2026-11-16 against the running device tree, the boot log, and the source of the running kernel (7.3.4):
+
+  | File | Read by | Needed |
+  |---|---|---|
+  | `qcadsp8380.mbn`, `qccdsp8380.mbn` | `qcom_q6v5_pas`, at DSP start | yes: the boot log names both, and both DSPs are `running` |
+  | `adsp_dtbs.elf`, `cdsp_dtbs.elf` | `qcom_q6v5_pas`, before the image | yes: for X1E80100-family DSPs the driver always requests it and gives up on the DSP if it is missing |
+  | `qcdxkmsucpurwa.mbn` | `msm`, at GPU start | yes: a missing zap shader logs "Unable to load" and fails GPU start; neither happened |
+  | `qcvss8380_pa.mbn` | `qcom_iris` | not while `qcom_iris` is blacklisted (`platform.nix`). The 7.3.4 driver does support this video codec (`qcom,x1p42100-iris`), so it is needed as soon as the blacklist goes |
+  | `*.jsn` | a userspace pd-mapper | no |
+
+  The `.jsn` files would only be read by a userspace pd-mapper, and none is installed or running (no `pd-mapper`, `tqftp` or `rmtfs`). The in-kernel `qcom_pd_mapper` is loaded and has a built-in table for `qcom,x1p42100` (**read**). Since the ADSP's charger and audio domains report in at every boot (**measured**), it is that table that answers. So neither the script nor the module takes them. Not yet confirmed by a boot without them.
 - **Compressed.** NixOS compresses firmware with zstd, and the stock kernel reads it (`CONFIG_FW_LOADER_COMPRESS_ZSTD=y`). **Measured.**
 
 ## Open points
 
 1. Run the script from WSL.
-2. Boot without the `.jsn` files and confirm battery status still appears. If so, stop extracting them.
+2. Boot without the `.jsn` files and confirm that battery status and audio still work. If they do not, add them back to the script and the module.
 3. Find a source for owners who have removed Windows, such as Lenovo's driver download for this model.
 4. Ask Lenovo to submit the 83GH firmware to linux-firmware, as they did for 83ED and 21N1. That would make all of this unnecessary.

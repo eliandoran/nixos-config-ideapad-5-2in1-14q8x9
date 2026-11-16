@@ -28,12 +28,14 @@ if [ -e "$dst" ] && [ -n "$(ls -A "$dst")" ]; then
   exit 1
 fi
 
-# Driver package (INF name) and the files taken from it. The CDSP firmware
+# Driver package (INF name) and the files taken from it: the ones the device
+# tree asks for. The packages also hold .jsn maps for a userspace pd-mapper,
+# which the kernel's built-in one makes unnecessary. The CDSP firmware
 # moved from qcsubsys_ext_cdsp8380 to qcnspmcdm_ext_cdsp8380; the newest
 # qcsubsys_ext_cdsp8380 on the tested laptop carries none.
 packages=(
-  "qcsubsys_ext_adsp8380:qcadsp8380.mbn adsp_dtbs.elf adspr.jsn adsps.jsn adspua.jsn battmgr.jsn"
-  "qcnspmcdm_ext_cdsp8380:qccdsp8380.mbn cdsp_dtbs.elf cdspr.jsn"
+  "qcsubsys_ext_adsp8380:qcadsp8380.mbn adsp_dtbs.elf"
+  "qcnspmcdm_ext_cdsp8380:qccdsp8380.mbn cdsp_dtbs.elf"
   "qcdx8380:qcdxkmsucpurwa.mbn qcvss8380_pa.mbn"
 )
 

@@ -29,6 +29,10 @@ let
 
   # Named by the device tree. The video firmware is unused while qcom_iris is
   # blacklisted (platform.nix), but the device tree names it, so it is kept.
+  #
+  # The .jsn maps that Windows ships next to the DSP images are left out: only
+  # a userspace pd-mapper reads them, and the stock kernel's built-in
+  # qcom_pd_mapper has its own table for this SoC (docs/firmware.md).
   required = [
     "qcadsp8380.mbn" # ADSP image
     "adsp_dtbs.elf" # ADSP device tree
@@ -36,18 +40,6 @@ let
     "cdsp_dtbs.elf" # CDSP device tree
     "qcdxkmsucpurwa.mbn" # GPU zap shader
     "qcvss8380_pa.mbn" # video codec
-  ];
-
-  # Protection-domain maps for a userspace pd-mapper. The stock kernel runs
-  # the in-kernel one, which does not read them, so they are installed when
-  # present and not required. Not needing them is inferred (from the Surface
-  # Pro 11 project, which dropped them); booting without them is untested.
-  optional = [
-    "adspr.jsn"
-    "adsps.jsn"
-    "adspua.jsn"
-    "battmgr.jsn"
-    "cdspr.jsn"
   ];
 
   package = pkgs.runCommand "ideapad-83gh-firmware" { } ''
@@ -64,10 +56,6 @@ let
       echo "Extract the files again with 'nix run .#extract-firmware'; see docs/firmware.md." >&2
       exit 1
     fi
-
-    for f in ${lib.escapeShellArgs optional}; do
-      if [ -f "$src/$f" ]; then cp "$src/$f" $dst/; fi
-    done
   '';
 in
 {
