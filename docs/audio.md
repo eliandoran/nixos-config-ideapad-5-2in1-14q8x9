@@ -5,7 +5,7 @@ The sound card is the ADSP's: the kernel driver `snd-x1e80100` builds it from th
 | Output | Status |
 |---|---|
 | HDMI | Works (owner's report, 2026-11-16) |
-| Internal speakers | Do not work. Not investigated yet |
+| Internal speakers | Work (owner's report, 2026-11-16), but possibly not right after boot; see below |
 | Headphones, microphones, USB-C DisplayPort | Not tested |
 
 ## What the card needs
@@ -33,7 +33,23 @@ alsa-ucm-conf picks a profile by DMI string. `ucm2/conf.d/x1e80100/x1e80100.conf
 The version matters:
 
 - alsa-ucm-conf **1.2.16** moved the T14s DisplayPort outputs to dedicated streams (MultiMedia5, 6 and 7, PCMs 4 to 6; commit `d4989eb508`), following an audioreach-topology change that never reached linux-firmware. With the linux-firmware topology, the HiFi verb fails on `DISPLAY_PORT_RX_0 Audio Mixer MultiMedia5`, and PipeWire shows the card with no sinks. **Measured.**
-- **1.2.16.1** reverts this (commit `7e08d4e6b0`, Jens Glathe, 2026-06-12) and works with the linux-firmware topology. **Measured.** It is the version in this flake's nixos-unstable, so a system on this flake's nixpkgs needs nothing more. A system on an older nixpkgs that has 1.2.16 gets a card without sinks.
+- **1.2.16.1** reverts this (commit `7e08d4e6b0`, Jens Glathe, 2026-06-12) and works with the linux-firmware topology. **Measured.** It is the version in this flake's nixos-unstable, so a system on this flake's nixpkgs needs nothing more. A system on an older nixpkgs that has 1.2.16 gets a card without sinks. That means no speakers or headphones either, since the whole verb fails. `modules/audio.nix` prints a build warning when it sees 1.2.16.
+
+The mismatch is between UCM and the topology, so neither version is wrong on its own. A topology built from newer audioreach-topology sources with the dedicated DisplayPort streams would need 1.2.16 and fail under 1.2.16.1. This module installs the linux-firmware topology, so it needs 1.2.16.1. Which release carries which commit was inferred from the files' contents, not from release tags.
+
+## Speakers
+
+Two WSA8845 amplifiers on the WSA SoundWire bus (bus 1, controller `6b10000`), at unique IDs 0 and 1. They share one shutdown line, LPASS GPIO 12, which the `wsa884x` driver takes as a shared reset through `reset-gpio` (`CONFIG_RESET_GPIO`, a module in the stock kernel). Since 7.x the line also goes through a gpiolib shared-GPIO proxy. **Read** from the live device tree and the 7.3.4 sources.
+
+What was seen on 7.3.4, in this order. **Measured.**
+
+1. With the card up and PipeWire playing to the speaker sink, there was no sound. Both amplifiers were `UNATTACHED` in `/sys/bus/soundwire/devices/*/status`. The reset line read released (high), LDO12 and LDO15 were on, and the bus 1 controller saw a peripheral at device number 0 (status register `0x1090` = `0x01`). No enumeration slot was filled. "SWR bus clsh detected" was logged on bus 1 each time the speaker path was opened.
+2. The SoundWire controllers' debugfs register dumps (`/sys/kernel/debug/soundwire/master-*/qualcomm-sdw/qualcomm-registers`) were read. They woke both buses and logged "read FIFO underflow".
+3. A few minutes later both amplifiers logged "Parity error detected", then reported `Alert` (attached), and the speakers played.
+
+Why they attached late is not known. It may be that they leave reset while bus 1 is suspended, the attach interrupt is missed, and they are only enumerated once the bus is woken again. **Inferred**, not tested. Whether they play right after a fresh boot has not been checked.
+
+Speaker protection: Windows configures the amplifiers' safe operating limits, and Linux does not, so jglathe's wiki warns that these amplifiers can damage the speakers. Mainline's machine driver (`sound/soc/qcom/x1e80100.c`) caps the WSA digital volume at −3 dB and the amplifier gain at 0 dB (`SpkrLeft/SpkrRight PA Volume`, maximum 6), so full volume in the desktop is the capped level. **Read**, and the cap was confirmed with `amixer`. Do not raise these limits.
 
 ## How it was tested
 
@@ -47,6 +63,6 @@ Binding the card loads the audio graph into the ADSP. Under the rules in `CLAUDE
 
 ## Open points
 
-1. Internal speakers do not work (owner's report), although PipeWire offers a "Speaker playback" sink. How they fail has not been looked at.
+1. After a fresh boot, before anything reads the SoundWire debugfs files, check the amplifiers' status and play to the speaker sink. If they stay `UNATTACHED`, enable SoundWire debug messages (`file drivers/soundwire/* +p` in `/proc/dynamic_debug/control`) and unbind and rebind both `wsa884x-codec` devices to see whether enumeration runs.
 2. Test headphones, the microphones and DisplayPort over USB-C (DP0 and DP1).
 3. Boot a system built from this flake and confirm audio with no manual steps.

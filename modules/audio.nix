@@ -21,7 +21,13 @@
 # The topology is Linaro's open-source build (BSD-3-Clause), taken from the
 # linux-firmware package, so this module is always on. It is not needed in the
 # initrd: the card probes after switch-root.
-{ pkgs, ... }:
+#
+# The UCM profile must use the streams this topology has. alsa-ucm-conf 1.2.16
+# moved the T14s DisplayPort outputs to MultiMedia5 to 7, which this topology
+# lacks. Its HiFi verb then fails, and the card has no outputs at all
+# (measured; 1.2.16.1 reverts the change, alsa-ucm-conf commit 7e08d4e6b0).
+# The UCM files come with the system's nixpkgs, so this module only warns.
+{ lib, pkgs, ... }:
 
 let
   dir = "lib/firmware/qcom/x1e80100";
@@ -34,4 +40,13 @@ let
 in
 {
   hardware.firmware = [ topology ];
+
+  warnings = lib.optional (pkgs.alsa-ucm-conf.version == "1.2.16") ''
+    alsa-ucm-conf 1.2.16 does not match the audio topology that
+    hardware.ideapad-83gh installs: its ThinkPad T14s profile expects
+    DisplayPort streams (MultiMedia5 to 7) that the topology lacks, so the
+    HiFi use case fails and the sound card has no outputs, speakers
+    included. Use a nixpkgs with alsa-ucm-conf 1.2.16.1 or newer.
+    See docs/audio.md.
+  '';
 }

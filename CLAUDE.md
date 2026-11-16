@@ -17,7 +17,7 @@ Read the relevant file before working in its area, and update it when a finding 
 - `docs/sensors.md`: accelerometers, tablet mode and rotation. A working but unpackaged recipe, the embedded controller findings, the ways the investigation froze the machine, and the Surface Pro 11 project's packaging lessons.
 - `docs/lid-switch.md`: why closing the lid is not detected, and the untested one-line kernel fix.
 - `docs/display.md`: the internal panel, the kernel fixes made for brightness and colour depth, and the upstream HDR work that overlaps them.
-- `docs/audio.md`: the sound card: the device tree links, why it borrows the ThinkPad T14s topology (`modules/audio.nix`), the alsa-ucm-conf version it needs, and how HDMI audio was tested.
+- `docs/audio.md`: the sound card: the device tree links, why it borrows the ThinkPad T14s topology (`modules/audio.nix`), the alsa-ucm-conf version it needs, how HDMI audio was tested, and the speaker amplifiers that attached late, with the kernel's volume cap that protects the speakers.
 - `docs/thermals.md`: the temperature sensors and their trip points, why Linux throttles only the GPU and never the CPU, the fan Linux cannot see, and the NVMe sensor that reads above its limit.
 
 ## Reference repositories
