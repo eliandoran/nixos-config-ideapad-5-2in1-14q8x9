@@ -14,14 +14,16 @@
 #
 # The patch makes mainline's DP AUX backlight helper honour a "max-brightness"
 # property on the panel node; the overlay sets that property. The overlay is
-# needed even with a device tree that already sets the property: the one in
-# jglathe/linux_ms_dev_kit sets 2047, where this panel already shows the
-# dimmer level.
+# needed even though the device tree already sets the property: the one this
+# flake builds (modules/device-tree.nix, from jglathe/linux_ms_dev_kit) sets
+# 2047, where this panel already shows the dimmer level.
+#
+# Booted on the 83GH: max_brightness reads 2012 and the slider works over its
+# whole travel.
 #
 # Upstream status: not sent. jglathe's tree carries a different patch for the
 # same property, which also rewrites the panel's PWM bit count; that rewrite
 # made no visible difference here.
-#
 { config, lib, ... }:
 
 {
