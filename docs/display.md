@@ -12,10 +12,11 @@ From its EDID (`/sys/class/drm/card1-eDP-1/edid`, decoded with `edid-decode`). *
 - One mode: 1920x1200 at 60 Hz, 154.25 MHz pixel clock.
 - 10 bits per colour, DisplayPort interface (eDP), RGB 4:4:4 only.
 - EDID 1.4 with one CTA-861 extension block. No DisplayID extension.
-- The CTA block lists BT2020RGB colorimetry and HDR static metadata, but the only transfer function it supports is traditional SDR gamma: **no PQ (SMPTE ST 2084)**. Desired luminance: 617 cd/m² maximum, 400 cd/m² frame average, 0.005 cd/m² minimum.
-- Driven by `panel_edp` through the msm DisplayPort controller on four lanes.
+- The CTA block lists BT2020RGB colorimetry and HDR static metadata with two transfer functions: traditional SDR gamma and PQ (SMPTE ST 2084). Desired luminance: 617 cd/m² maximum, 400 cd/m² frame average, 0.005 cd/m² minimum.
+- Driven by `panel_edp` through the msm DisplayPort controller on two lanes at 5.4 Gbit/s (the driver's `dp_debug`, 2026-11-16).
+- `panel_edp` has no entry for this panel and logs a warning with a stack trace at every boot, with the stock kernel too: "Unknown panel SDC 0x4187, using conservative timings". It falls back to conservative power sequencing timings; the panel works with them.
 
-Consequence: GNOME will probably not offer HDR on this panel even with kernel support, since mutter needs both BT.2020 colorimetry and the PQ transfer function from the EDID (see the Surface Pro 11 notes below). **Inferred.** 10 bits per colour in SDR is still worth having.
+Consequence: mutter, which needs both BT.2020 colorimetry and PQ from the EDID, offers HDR on this panel once the kernel has the connector properties (see "With the HDR series" below).
 
 ## Problems found, and the kernel changes made for them
 
@@ -75,6 +76,20 @@ An upstream fix would more likely be keyed on the panel's EDID identity in `pane
 - Cause: the msm DisplayPort driver (`drivers/gpu/drm/msm/dp/dp_display.c`) chooses the link's bits per pixel in its `atomic_pre_enable` step but only reads an eDP sink's link capabilities later, in `atomic_enable`. On the first enable those capabilities are still zero, and it falls back to the minimum. **Read.**
 - Change: read the eDP link capabilities before the bits per pixel are chosen. Booted and working; not sent upstream.
 - The upstream HDR series below fixes the same bug in a different place, so ours should not be sent. Its patch 11, "drm/msm/dp: Cache eDP link capabilities after successful discovery", adds a `detect` callback to the eDP bridge, `msm_edp_bridge_detect()`. It powers the panel briefly, reads the link capabilities and caches them, all before the first modeset. The cache also survives suspend. Its patch 13, "Track output bit depth in bridge atomic state", picks the depth during atomic check and rejects a commit while the capabilities are still unknown. Without that check, the driver drops silently to 18 bits per pixel. **Read** (FadyAckad/linux-sp11, branch `sp11/7.3.3`, commits `5af5727` and `94854b6`).
+- The series is in this repository as a kernel fix (`modules/kernel-fixes/dp-hdr.nix`, under `hardware.ideapad-83gh.kernel.fixes`), fetched from the linux-arm-msm archive on lore.kernel.org with the two version 1 patches it needs, which are queued in linux-next and not in 7.3. All 22 apply with `patch -p1`, without fuzz, to `linux_latest` 7.3.4 after the brightness patch.
+
+### With the HDR series
+
+Booted on 2026-11-16: `linux_latest` 7.3.4 with the kernel fixes and the trimmed configuration, GNOME on mutter 50.2, an external monitor on HDMI, no suspend since boot. **Measured.**
+
+- eDP-1 has `max bpc` (range 6 to 10, set to 10), `Colorspace` (`Default`, `BT2020_RGB`) and `HDR_OUTPUT_METADATA` (`drm_info`).
+- The panel's primary plane scans out an `XRGB2101010` framebuffer: mutter renders 10 bits per colour (`drm_info`).
+- The link runs at 30 bits per pixel from boot, on two lanes at 5.4 Gbit/s (`dp_debug` in the msm DisplayPort debugfs directory). Without the series that needed a suspend and resume.
+- mutter lists `default, sdr-native, bt2100` for the built-in display (`gdctl show --verbose`): the HDR switch is offered.
+- HDR switched on in GNOME Settings: `Colorspace = BT2020_RGB`, an `HDR_OUTPUT_METADATA` blob attached, the link still at 30 bits per pixel and the plane still `XRGB2101010`. mutter set the backlight to its maximum, 2012 with the brightness cap, and dims through its reference white instead. Not yet checked: HDR content, rotation, suspend and resume, the brightness slider in HDR.
+- mutter announces `wp_color_manager_v1` with PQ and BT.2020; the panel's output reports BT.2020 primaries, PQ and a reference white of 203 cd/m², the HDMI monitor sRGB with gamma 2.2 (`wayland-info`).
+- Firefox 152.0.5 (Wayland, `gfx.color_management.hdr` on) does not report an HDR display: `matchMedia('(dynamic-range: high)')` stays false. With `gfx.color_management.hdr.force_enabled` as well, it was disconnected by mutter twice within a minute of starting, for a protocol error: "zwp_linux_buffer_params_v1: mismatching modifier between planes", a multi-plane buffer whose planes declare different modifiers. A Firefox fault on this GPU, not the kernel's. Leave `force_enabled` off.
+- The external monitor, through the HDMI bridge, runs at 24 bits per pixel (3840x1080 at 120 Hz) with `default, sdr-native`, and its plane is also 10-bit; the series caps a bridge chain that does not report a depth at 8 bits per colour.
 
 ### Dithering
 
@@ -92,14 +107,14 @@ FadyAckad/fedora-linux-surface-pro-11, `docs/display.md` and `docs/kernel-patche
   - It is the fix for our cold-boot colour depth, done in the upstream shape (see "Colour depth after a cold boot" above). It makes 10 bits per colour work with SDR as well; HDR is not needed for that.
   - `bridge->max_bpc` is 10, so the bridge connector attaches `max bpc` with a range of 6 to 10. A new connector state starts at the maximum, so SDR runs at 10 bits per colour unless a compositor lowers it. **Inferred** from the DRM core's default for `max bpc`, not measured.
   - Their link already ran at 30 bits per pixel on revision 2, before the series. This is probably not a separate fix. Revision 2 still chose the depth in `atomic_pre_enable` from capabilities that had not been read yet, and it also carried a patch that forced a full modeset whenever a gamma table changed. mutter's first gamma table therefore caused a second modeset, and by then the capabilities had been read. **Inferred** from their revision 2 source and their record of two modesets before the login screen. On our stock kernel, whether a second modeset happens decides whether a cold boot ends at 18 or 30 bits per pixel.
-  - Packaging it here would mean a kernel build, so it could only be an opt-in module under the rules in `CLAUDE.md`. It would replace our colour-depth fix, not sit beside it. Pin by commit: FadyAckad/linux-sp11 `sp11/7.3.3` carries it adapted to their other patches, so for this machine take the posting from the mailing list, not their branch.
+  - This repository takes it from the mailing list, not from their branch, which carries it adapted to their other patches (`modules/kernel-fixes/dp-hdr.nix`).
 - **A black second on every mode set.** On their panel, every full mode set powers it off and on, about a second of black. A compositor's first gamma table used to force a mode set, so the login screen flashed. Fixed by a DPU series from Dmitry Baryshkov (posted 2026-10-24) and one patch of their own that reserves the colour-processing blocks at every mode set. Whether our panel, driven by `panel_edp` with different timings, shows the same black second is not known. If the screen goes black for a moment at the login screen or when Night Light toggles, this is the first place to look.
 - **libdisplay-info.** Their panel describes its HDR capabilities in a DisplayID 2.0 block, which libdisplay-info 0.3.0 cannot read, so they backport parts of 0.4.0. Not needed here: our panel uses a CTA-861 block, which 0.3.0 reads.
 - **Rotation drops HDR** in mutter 51.0 and 51.1, fixed upstream in merge request 5389. Only relevant if HDR is ever on.
 
 ## Open points
 
-1. Measure the link after a cold boot without the colour-depth fix, and with the HDR series if it is tried: lanes, rate and bits per pixel, from the DisplayPort driver's debugfs files.
-2. Try the upstream HDR series on this machine in place of our colour-depth fix: a cold boot, `max bpc` on eDP-1 and the link's bits per pixel. It is the likely replacement (see the Surface Pro 11 notes).
+1. Measure the link after a cold boot without the colour-depth fix: lanes, rate and bits per pixel, from the DisplayPort driver's debugfs files.
+2. With the HDR series: switch HDR on, and check `Colorspace`, the metadata blob and the picture; then suspend and resume, USB-C displays, and the brightness range, which the series must not disturb.
 3. Record what an external display reaches over HDMI and over USB-C.
 4. Check for a black second at the login screen and when Night Light toggles.

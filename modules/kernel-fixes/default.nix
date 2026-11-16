@@ -12,6 +12,7 @@
 {
   imports = [
     ./backlight-cap.nix
+    ./dp-hdr.nix
   ];
 
   options.hardware.ideapad-83gh.kernel.fixes = lib.mkEnableOption ''
