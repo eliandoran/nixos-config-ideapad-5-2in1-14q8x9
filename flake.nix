@@ -20,6 +20,11 @@
 
       # Tools, run with `nix run .#<name>`.
       packages.${system} = {
+        # Investigation tool.
+        backlight-step = pkgs.writers.writePython3Bin "backlight-step" {
+          flakeIgnore = [ "E501" ];
+        } (builtins.readFile ./tools/backlight-step.py);
+
         # Copies the Lenovo DSP and GPU firmware out of a Windows install, for
         # hardware.ideapad-83gh.firmware. See docs/firmware.md.
         extract-firmware = pkgs.writeShellApplication {

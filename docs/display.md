@@ -23,9 +23,49 @@ None of these changes is in this repository. They were written for, and applied 
 
 ### Brightness range
 
-- The panel's DisplayPort AUX backlight advertises a 16-bit brightness range but ignores every value above 2047. GNOME's slider therefore only did anything in its bottom 3 %, and its fade passed through full brightness. **Measured** in earlier work.
-- The device tree from jglathe's tree already sets `max-brightness = <2047>` on the panel node, but mainline's DisplayPort AUX backlight helper (`drivers/gpu/drm/display/drm_dp_helper.c`) does not read it. **Read.**
-- Change: make the helper cap its range at the `max-brightness` property. Booted and working; not sent upstream.
+What the panel advertises, from its eDP DPCD (registers 0x700 to 0x72F, read over `/dev/drm_dp_aux2`). **Measured.**
+
+- eDP 1.4b. Brightness is set over AUX, 16 bits wide (MSB and LSB registers). No luminance (nits) control: the capability bit in register 0x703 is clear.
+- PWM generator bit count 16, allowed range 10 to 16. Mainline derives its maximum from that bit count, so it reports `max_brightness` 65535. That number is what the panel claims; the kernel is not misreading it.
+
+What the panel does with each level, stepped by hand with `nix run .#backlight-step` and judged by eye. **Measured.**
+
+- 0 is off. From 1 to 2046 it gets brighter, and 2046 is full brightness.
+- 2047 and every level above it, up to 65535, give one fixed brightness, about the same as 1279.
+
+So the usable range is 0 to 2046. With the stock range, GNOME's slider only did anything in its bottom 3 %, the rest sat at the 1279-like level, and a fade crossed full brightness on its way through 2046.
+
+- Mainline does not know this panel: `panel-edp` logs "Unknown panel SDC 0x4187, using conservative timings", with a warning from the probe. **Measured.**
+- The device tree from jglathe's tree sets `max-brightness = <2047>` on the panel node. That value is one too high: at 2047 the panel drops to its fixed level. Mainline's DisplayPort AUX backlight helper (`drivers/gpu/drm/display/drm_dp_helper.c`) does not read the property anyway. **Read**, and measured as above.
+- Earlier change, in the private configuration: make the helper cap its range at the `max-brightness` property. It inherited the off-by-one from the device tree, so the top step of the slider was dimmer than the one below it.
+- jglathe's tree carries its own patch for the same property (commit `1c8b8cd5b420`). As a side effect it writes the panel's PWM bit count (DPCD 0x724) down to match the cap: 11 for 2047. Writing 11 by hand made no visible difference: 2047 and above still gave the fixed level. **Measured.** For any cap below 2047, such as the one used here, that patch would write 10, which is untested. **Read.**
+
+### What Windows is told about the panel
+
+The firmware's ACPI tables give the Windows display driver a panel configuration (an XML document returned by `\_SB.GPU0._ROM`, in the DSDT of BIOS Q1CN30WW). It is labelled a generic OLED panel and carries this panel's EDID (`SDC 0x4187`, `ATNA40CT01-0`). Its backlight section says, **read**:
+
+- AUX brightness size: **11 bits**, so a range of 0 to 2047 rather than the 16 bits the panel advertises.
+- Brightness from **1 to 400 nits** (written as millinits, 1000 to 400000). The EDID's 617 cd/m² is therefore above what Windows is configured to use.
+- Adaptive brightness enabled, a backlight type of 5 (meaning not known; **inferred** to be eDP AUX, since the panel offers no other control), and range and offset fields whose meaning is not known.
+
+The machine keeps Qualcomm's reference-design subsystem ID (`CRD08380`), so Windows also loads Qualcomm's reference-design display extension. It overrides nothing about the panel. **Read.**
+
+The panel offers no vendor brightness interface besides the standard one: the DPCD range Intel's driver uses for Samsung OLEDs in nits (from 0x340) reads as zeros. **Measured.** Windows must therefore use the same registers as Linux. Which values it writes, and whether it changes the bit count register, was not found: the driver binary has no symbols, and following its brightness path was not attempted.
+
+### Lenovo's notes on this panel, in the IdeaPad Slim 5x firmware
+
+The firmware of the clamshell sibling, the IdeaPad Slim 5x (83HL), has a panel configuration for this same panel (`SDC 0x4187`, `ATNA40CT01`) among several others. Its ACPI tables are published in mich-de/ubuntu-ideapad-slim5x-83hl (`acpi/DSDT1.dsl`, `\_SB.GPU0._ROM`). Its backlight values match the 83GH's. It also carries comments by Lenovo's engineers that explain them. **Read:**
+
+- At 99 to 100 % the panel "turns dark then light". This is the drop to the fixed level measured above. Their fix is a high offset of 7 nits, which stops Windows at DPCD level `0x7DC` (2012).
+- At 0 % they wanted level `0x1F` (31). Their fix is a low offset of 6 nits.
+- The 11-bit AUX size is noted as a workaround for adjusting this OLED's brightness.
+- A 40 ms wait after eDP power-up fixes brightness control after resume from Modern Standby.
+
+The two levels in the comments fit a linear map of 400 nits onto 11 bits, `level = nits × 2047 / 400`: 6 nits gives 30.7, and 393 nits gives 2011.2. **Inferred**, from that match. Windows therefore drives this panel from 31 to 2012 and treats the 11-bit maximum as about 400 nits. That contradicts an earlier guess, made here before these notes were found, that 2046 was near the EDID's 617 cd/m².
+
+Lenovo's top level, 2012, is 34 levels below the 2046 measured here. Switching between 2012 and 2046 shows no visible difference on the 83GH (**measured**, by eye), so a cap at 2012 loses nothing. Why Lenovo kept that margin is not stated. The comments mention early ("CS") samples, so panels may vary. **Inferred.**
+
+An upstream fix would more likely be keyed on the panel's EDID identity in `panel-edp` than on a device tree property. That needs the panel entry mainline lacks, with its power sequencing delays, which is its own change.
 
 ### Colour depth after a cold boot
 
