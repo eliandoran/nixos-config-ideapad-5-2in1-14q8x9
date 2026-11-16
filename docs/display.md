@@ -19,7 +19,7 @@ Consequence: GNOME will probably not offer HDR on this panel even with kernel su
 
 ## Problems found, and the kernel changes made for them
 
-None of these changes is in this repository. They were written for, and applied in, a private configuration. They cost a local kernel build, so under the rules in `CLAUDE.md` they can only come here as an opt-in module.
+They cost a local kernel build, so under the rules in `CLAUDE.md` they can only come here behind the opt-in `hardware.ideapad-83gh.kernel.fixes`. The brightness fix is in this repository; the others were written for, and applied in, a private configuration, and are not here yet.
 
 ### Brightness range
 
@@ -39,6 +39,8 @@ So the usable range is 0 to 2046. With the stock range, GNOME's slider only did 
 - The device tree from jglathe's tree sets `max-brightness = <2047>` on the panel node. That value is one too high: at 2047 the panel drops to its fixed level. Mainline's DisplayPort AUX backlight helper (`drivers/gpu/drm/display/drm_dp_helper.c`) does not read the property anyway. **Read**, and measured as above.
 - Earlier change, in the private configuration: make the helper cap its range at the `max-brightness` property. It inherited the off-by-one from the device tree, so the top step of the slider was dimmer than the one below it.
 - jglathe's tree carries its own patch for the same property (commit `1c8b8cd5b420`). As a side effect it writes the panel's PWM bit count (DPCD 0x724) down to match the cap: 11 for 2047. Writing 11 by hand made no visible difference: 2047 and above still gave the fixed level. **Measured.** For any cap below 2047, such as the one used here, that patch would write 10, which is untested. **Read.**
+
+The fix in this repository is `modules/kernel-fixes/backlight-cap.nix`, one of the kernel fixes behind `hardware.ideapad-83gh.kernel.fixes`, which is off by default because it needs a locally built kernel. It applies the helper patch (`modules/kernel-fixes/patches/drm-dp-aux-backlight-max-brightness.patch`, not sent upstream) and a device tree overlay that sets `max-brightness = <2012>` on the panel node, overriding the 2047 in jglathe's device tree. The value is Lenovo's, from the notes below. The patch applies to 7.3.4, and the overlay was checked against this machine's live device tree. Not yet booted.
 
 ### What Windows is told about the panel
 
@@ -63,7 +65,7 @@ The firmware of the clamshell sibling, the IdeaPad Slim 5x (83HL), has a panel c
 
 The two levels in the comments fit a linear map of 400 nits onto 11 bits, `level = nits × 2047 / 400`: 6 nits gives 30.7, and 393 nits gives 2011.2. **Inferred**, from that match. Windows therefore drives this panel from 31 to 2012 and treats the 11-bit maximum as about 400 nits. That contradicts an earlier guess, made here before these notes were found, that 2046 was near the EDID's 617 cd/m².
 
-Lenovo's top level, 2012, is 34 levels below the 2046 measured here. Switching between 2012 and 2046 shows no visible difference on the 83GH (**measured**, by eye), so a cap at 2012 loses nothing. Why Lenovo kept that margin is not stated. The comments mention early ("CS") samples, so panels may vary. **Inferred.**
+Lenovo's top level, 2012, is 34 levels below the 2046 measured here. Switching between 2012 and 2046 shows no visible difference on the 83GH (**measured**, by eye), so the fix uses 2012. Why Lenovo kept that margin is not stated. The comments mention early ("CS") samples, so panels may vary. **Inferred.**
 
 An upstream fix would more likely be keyed on the panel's EDID identity in `panel-edp` than on a device tree property. That needs the panel entry mainline lacks, with its power sequencing delays, which is its own change.
 

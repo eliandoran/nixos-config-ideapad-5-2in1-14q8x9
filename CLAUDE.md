@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 A NixOS flake for one machine: the Lenovo IdeaPad 5 2-in-1 14Q8X9 (machine type 83GH), a Snapdragon X Plus (X1P42100, aarch64) convertible. The goal is a configuration that anyone with this laptop can use, so the repository is written to be public.
 
-It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot, the audio topology the sound card needs, and an optional hookup for the Lenovo firmware the owner extracts from Windows (`nix run .#extract-firmware`), and an option, off by default, that trims the kernel configuration for faster local builds. The device tree, sensors and the kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
+It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot, the audio topology the sound card needs, and an optional hookup for the Lenovo firmware the owner extracts from Windows (`nix run .#extract-firmware`), and an option, off by default, that trims the kernel configuration for faster local builds. Kernel fixes live in `modules/kernel-fixes/`, all behind one switch that is also off by default (`hardware.ideapad-83gh.kernel.fixes`); there is no option per fix. The first limits the panel brightness range to the levels the panel responds to (`docs/display.md`). The device tree, sensors and the other kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
 
 ## Documentation
 

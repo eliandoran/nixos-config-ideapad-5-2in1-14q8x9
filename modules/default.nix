@@ -4,6 +4,7 @@
 {
   imports = [
     ./platform.nix
+    ./kernel-fixes
     ./firmware.nix
     ./audio.nix
     ./kernel-trim.nix

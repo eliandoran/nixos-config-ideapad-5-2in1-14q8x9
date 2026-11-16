@@ -1,0 +1,39 @@
+--- a/drivers/gpu/drm/display/drm_dp_helper.c
++++ b/drivers/gpu/drm/display/drm_dp_helper.c
+@@ -31,6 +31,7 @@
+ #include <linux/kernel.h>
+ #include <linux/minmax.h>
+ #include <linux/module.h>
++#include <linux/property.h>
+ #include <linux/sched.h>
+ #include <linux/seq_file.h>
+ #include <linux/string_helpers.h>
+@@ -4684,6 +4685,7 @@
+ 	u32 current_level;
+ 	u8 current_mode;
+ 	u8 edp_dpcd[EDP_DISPLAY_CTL_CAP_SIZE];
++	u32 dt_max;
+ 	int ret;
+ 
+ 	if (!panel || !panel->dev || !aux)
+@@ -4710,6 +4712,20 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
++	/*
++	 * Some panels advertise a wider range than they honour. The Samsung
++	 * ATNA40CT01 OLED advertises 16 bits, responds to 0..2046, and shows
++	 * one fixed, dimmer level for every value from 2047 up. Let the
++	 * panel's firmware node cap the range.
++	 */
++	if (!device_property_read_u32(panel->dev, "max-brightness", &dt_max) &&
++	    dt_max > 0 && dt_max < bl->info.max) {
++		drm_dbg_kms(aux->drm_dev, "%s: Capping backlight max %u -> %u (max-brightness)\n",
++			    aux->name, bl->info.max, dt_max);
++		bl->info.max = dt_max;
++		current_level = min(current_level, dt_max);
++	}
++
+ 	props.type = BACKLIGHT_RAW;
+ 	props.brightness = current_level;
+ 	props.max_brightness = bl->info.max;
