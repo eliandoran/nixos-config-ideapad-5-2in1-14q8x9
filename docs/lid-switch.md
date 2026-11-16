@@ -51,7 +51,7 @@ Status: written against 7.3.4, applied in a private configuration, never built o
 Effects to keep in mind:
 
 - It changes how every both-edges wakeup GPIO is handled on every X1E80100 and X1P42100 machine, not only the lid. Those were presumably losing the same edge, but this is untested beyond reasoning.
-- It costs a local kernel build. Per the design rules in `CLAUDE.md` it may only ship as an opt-in module.
+- It costs a local kernel build. Here it would go behind `hardware.ideapad-83gh.kernel.fixes`, with the other kernel fixes.
 - If it works, it is a candidate for upstream (linux-arm-msm, pinctrl maintainers), where it would need testing on an X1E80100 machine too.
 
 ## How to verify

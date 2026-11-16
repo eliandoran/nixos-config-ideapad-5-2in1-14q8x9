@@ -20,7 +20,7 @@ Consequence: mutter, which needs both BT.2020 colorimetry and PQ from the EDID, 
 
 ## Problems found, and the kernel changes made for them
 
-They cost a local kernel build, so under the rules in `CLAUDE.md` they can only come here behind the opt-in `hardware.ideapad-83gh.kernel.fixes`. The brightness fix is in this repository; the others were written for, and applied in, a private configuration, and are not here yet.
+They cost a local kernel build, so they come here behind `hardware.ideapad-83gh.kernel.fixes`, the one switch for all kernel changes. The brightness fix is in this repository; the others were written for, and applied in, a private configuration, and are not here yet.
 
 ### Brightness range
 

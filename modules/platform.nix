@@ -11,7 +11,8 @@
 
 {
   # The stock mainline kernel. The device tree for this model needs a recent
-  # one, and the default must stay unpatched so it comes from the binary cache.
+  # one. Unpatched, it comes from the binary cache; the kernel fixes
+  # (kernel-fixes/) patch it when they are on.
   boot.kernelPackages = lib.mkDefault pkgs.linuxPackages_latest;
 
   # ARM laptops of this generation boot Linux from a device tree, not ACPI

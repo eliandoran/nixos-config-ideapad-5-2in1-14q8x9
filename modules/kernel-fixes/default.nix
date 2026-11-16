@@ -3,7 +3,8 @@
 # Every fix here patches the kernel, so the kernel is built locally instead of
 # coming from the binary cache. That cost is the same for one fix or for all
 # of them, so they share one switch and there is no option per fix. Off by
-# default, as the stock kernel must stay the default.
+# default, so that a fresh install takes the kernel from the binary cache and
+# boots without a long build.
 #
 # Each fix's file says what it fixes, how that was established, and its
 # upstream status.
