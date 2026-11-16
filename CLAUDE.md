@@ -21,6 +21,7 @@ Read the relevant file before working in its area, and update it when a finding 
 - `docs/thermals.md`: the temperature sensors and their trip points, why Linux throttles only the GPU and never the CPU, the embedded controller's fan speed, temperatures and fan modes (read from the ACPI tables and measured), what Lenovo's software does on Windows, and the NVMe sensor that reads above its limit.
 - `docs/cpu.md`: the single-core boost to 3.4 GHz on CPUs 4 to 7: off by default, how to turn it on and trigger it, what it gains (measured), why turning it off needs a second write, and why only the cycle counter gives the real clock.
 - `docs/camera.md`: the webcam, a USB (UVC) camera that works with the stock kernel, not a MIPI sensor; its formats and controls; why no configuration has an IR camera; and the privacy shutter, which software cannot detect.
+- `docs/fingerprint.md`: the ELAN match-on-chip USB reader, which works with stock fprintd and needs nothing from this flake; the GNOME Settings row that older nixpkgs hid; prints stored on the sensor.
 - `docs/kernel-build.md`: making a local kernel build cheaper. How other NixOS projects handle kernel build time, the trimmed configuration (`modules/kernel-trim.nix`) and how it was checked against this machine, and the measured build time.
 
 ## Reference repositories
