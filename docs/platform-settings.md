@@ -48,11 +48,10 @@ Initrd modules, by purpose:
 
 ## What a system still needs beyond this module
 
-Not part of x1e-nixos-config, and not yet in this repository:
+Not part of x1e-nixos-config:
 
-- The device tree itself. It is not in mainline. The private configuration compiles the 83GH DTS from jglathe/linux_ms_dev_kit out-of-tree against the running kernel's sources and sets `hardware.deviceTree.name` and `dtbSource`.
-- Five more initrd modules that this model needs and upstream's list lacks: `phy_nxp_ptn3222`, `phy_qcom_qmp_usb` and `gpio_sbu_mux` for the USB-A and multiport controller, and `simple_bridge` and `display_connector` because the display driver only binds once every DisplayPort output's bridge chain is present, including the HDMI bridge.
-- Boot layout: Linux cannot write EFI variables on this machine.
+- The device tree itself, which is not in mainline, and five more initrd modules that this model needs and upstream's list lacks. Both are in `modules/device-tree.nix`.
+- A boot loader. This flake does not set one. Linux cannot write EFI variables on this machine, and with systemd-boot on the ESP that Windows uses, updates need `boot.loader.systemd-boot.graceful = true` (`docs/boot-loader.md`).
 
 ## How to check a change to the module
 
@@ -76,5 +75,5 @@ Compared: `boot.initrd.availableKernelModules`, `boot.kernelParams`, `hardware.d
 ## Open points
 
 1. Boot a system with x1e-nixos-config removed. Install it with `nixos-rebuild boot`, so the previous generation stays in the boot menu.
-2. Decide where the `module_blacklist` mitigation goes. It belongs in a system configuration, not here. Whether kernel 7.3.4 already contains the fixes was not checked.
+2. Check whether kernel 7.3.4 already contains the fixes behind the `module_blacklist` mitigation. It is left to the system configuration, not this module.
 3. Test each "carried over" setting on the 83GH: boot without `pd_ignore_unused`/`clk_ignore_unused`, with NixOS's default initrd modules, with TPM support left on, and with `qcom_iris` allowed.

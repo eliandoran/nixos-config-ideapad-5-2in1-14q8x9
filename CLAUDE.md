@@ -13,6 +13,7 @@ It is at an early stage. `nixosModules.default` (`modules/`) holds the platform 
 Read the relevant file before working in its area, and update it when a finding changes.
 
 - `docs/platform-settings.md`: what `modules/platform.nix` took from x1e-nixos-config, what it left out, how each setting was checked, and how to test a change.
+- `docs/boot-loader.md`: what the machine imposes on a boot loader: no EFI variable writes from Linux, and the ESP shared with Windows, whose boot manager at the fallback path makes systemd-boot updates fail unless `graceful` is set.
 - `docs/firmware.md`: the Lenovo DSP and GPU firmware: why it cannot be shipped, how `tools/extract-firmware.sh` takes it from the Windows DriverStore, how a configuration supplies it to `modules/firmware.nix`, and why none of it goes into the initrd.
 - `docs/sensors.md`: accelerometers, tablet mode and rotation. A working but unpackaged recipe, the embedded controller findings, the ways the investigation froze the machine, and the Surface Pro 11 project's packaging lessons.
 - `docs/lid-switch.md`: why closing the lid is not detected, and the untested one-line kernel fix.
