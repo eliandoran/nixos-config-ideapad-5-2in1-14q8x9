@@ -111,6 +111,12 @@ Under Linux:
   - A second run sampled every 15 s while the build continued. When the load fell from 13 to 10 and byte 0 dropped to 52 °C, `0xB9` fell to 3327 and then 3180. It went back to about 3740 when the load returned.
     - So `0xB9` is the live fan speed, in RPM. **Inferred**, from the values.
     - The controller varies the fan with temperature under Linux, with no mode set and nothing from the operating system. **Measured.**
+  - 25 minutes of sampling every 15 s followed, through several builds and the pauses between them:
+    - The speed moved in steps, about 2170, 2370, 2570, 2770, 3180, 3480 and 3740 RPM.
+    - The top step, about 3740, held whenever byte 0 was at 59 °C or above. The bottom step, 2170, held with byte 0 at 42 to 46 °C and a load average near 2.5.
+    - It moved up within a few samples of the load rising, and came down over about a minute once it fell.
+    - The fan never stopped. That run never reached true idle, so the lowest speed and whether the fan stops are still open.
+    - `0x07` stayed `0x00` throughout.
 - **Inferred**, and not tested:
   - The embedded controller runs the fan by itself, from its temperatures and the mode in `0x07`.
   - TZ39 is the case-temperature zone Windows throttles on, the counterpart of the keyboard zone on Qualcomm's reference laptop.
@@ -175,6 +181,6 @@ People report thermal shutdowns under long full load on the ThinkPad T14s and th
 ## Not yet done
 
 - A sustained load, logging the CPU clusters, the GPU, the NVMe and the clock speeds, to find where the frequency drops and whether the fan responds. Safe: it does not involve the ADSP.
-- A baseline from a truly idle machine: the lowest fan speed, and whether the fan stops.
+- A baseline from a truly idle machine: whether the fan goes below 2170 RPM or stops.
 - Decide whether to write a mode to `0x07`. That would be the first write to the embedded controller.
 - The NVMe SMART log.
