@@ -69,7 +69,18 @@ NVMe Sensor 1 sat at 91 to 92 °C over several reads, above the drive's Composit
 
 Under Linux:
 
-- No hwmon device has `fan*` or `pwm*` attributes. **Measured.**
+- **On the stock kernel nothing exposes the fan.** No hwmon device has `fan*` or `pwm*` attributes. **Measured.**
+- **`hardware.ideapad-83gh.kernel.fixes`** changes that, with the rest of the kernel fixes (`modules/kernel-fixes/embedded-controller/`):
+  - A device tree overlay adds the embedded controller at `0x76` on `i2c5`, with this project's own compatible, `lenovo,ideapad-5-2in1-ec`.
+  - A read-only hwmon driver, `ideapad-83gh-ec`, built out of tree, binds to it. It reports `fan1_input` (register `0xB9`) and `temp1` to `temp5` (bytes 0 to 4 of `0x0C`), labelled `tz39` to `tz43` after the ACPI zone that reads each.
+  - The driver never writes, and never reads `0x00`.
+  - Byte 6 of the block is left out because no thermal zone reads it.
+  - Tested on 7.3.4:
+    - The module was loaded and bound at `0x76` by hand, on the running system.
+    - `sensors` showed the fan and the five temperatures. They matched forced raw reads of the same registers taken at the same time: the temperatures exactly, and the fan to within the change between the two reads.
+    - The overlay was applied with `fdtoverlay` to the booted device tree, and placed the node beside the four redrivers on `i2c@b94000`.
+    - Booted with the option on, on 2026-11-16. The node was in the live device tree, the module loaded by itself at about 4.7 s, and the driver bound to `2-0076` and registered hwmon. `sensors` lists it as `ideapad_83gh_ec-i2c-2-76`.
+    - **Measured.**
 - The `yogafan` driver is in the kernel and bound to nothing. It is an ACPI driver, and this machine boots from a device tree (`/sys/firmware/acpi` does not exist). **Measured.** It would not apply here anyway. **Inferred.**
 - Whether the fan responds to load under Linux has not been tested.
 
@@ -115,8 +126,12 @@ Under Linux:
     - The speed moved in steps, about 2170, 2370, 2570, 2770, 3180, 3480 and 3740 RPM.
     - The top step, about 3740, held whenever byte 0 was at 59 °C or above. The bottom step, 2170, held with byte 0 at 42 to 46 °C and a load average near 2.5.
     - It moved up within a few samples of the load rising, and came down over about a minute once it fell.
-    - The fan never stopped. That run never reached true idle, so the lowest speed and whether the fan stops are still open.
+    - The fan never stopped in that run, which never reached true idle.
     - `0x07` stayed `0x00` throughout.
+  - **The fan stops at idle.** This was measured after a fresh boot, through the driver and with forced raw reads of `0xB9`.
+    - Two minutes after boot, at a load average of about 1, `0xB9` read 0 and byte 0 read 40 °C.
+    - Loading all 8 cores, the fan started within 10 s, at 1515 RPM with byte 0 at 51 °C. It climbed by 250 to 400 RPM per 5 s sample, to 3717 RPM at 72 °C within 45 s, and held there as the temperature fell back.
+    - So the steps seen before were probably the speeds the fan settled at, not the only speeds it can run. **Inferred.**
 - **Inferred**, and not tested:
   - The embedded controller runs the fan by itself, from its temperatures and the mode in `0x07`.
   - TZ39 is the case-temperature zone Windows throttles on, the counterpart of the keyboard zone on Qualcomm's reference laptop.
@@ -181,6 +196,5 @@ People report thermal shutdowns under long full load on the ThinkPad T14s and th
 ## Not yet done
 
 - A sustained load, logging the CPU clusters, the GPU, the NVMe and the clock speeds, to find where the frequency drops and whether the fan responds. Safe: it does not involve the ADSP.
-- A baseline from a truly idle machine: whether the fan goes below 2170 RPM or stops.
 - Decide whether to write a mode to `0x07`. That would be the first write to the embedded controller.
 - The NVMe SMART log.
