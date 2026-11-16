@@ -6,7 +6,14 @@ Guidance for Claude Code when working in this repository.
 
 A NixOS flake for one machine: the Lenovo IdeaPad 5 2-in-1 14Q8X9 (machine type 83GH), a Snapdragon X Plus (X1P42100, aarch64) convertible. The goal is a configuration that anyone with this laptop can use, so the repository is written to be public.
 
-It is at the skeleton stage. `flake.nix` exposes an empty `nixosModules.default` and a formatter; nothing else exists yet. Keep this file in step with the repository: describe what is there, not what is planned.
+It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot; the device tree, firmware hookup and sensors are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
+
+## Documentation
+
+Read the relevant file before working in its area, and update it when a finding changes.
+
+- `docs/platform-settings.md`: what `modules/platform.nix` took from x1e-nixos-config, what it left out, how each setting was checked, and how to test a change.
+- `docs/sensors.md`: accelerometers, tablet mode and rotation. A working but unpackaged recipe, the embedded controller findings, and the ways the investigation froze the machine.
 
 ## Commands
 

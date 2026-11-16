@@ -1,0 +1,88 @@
+diff -ru src/src/libssc-sensor-accelerometer.c probe/src/libssc-sensor-accelerometer.c
+--- a/src/libssc-sensor-accelerometer.c
++++ b/src/libssc-sensor-accelerometer.c
+@@ -72,6 +72,13 @@
+ 	gfloat y;
+ 	gfloat z;
+ 
++	{
++		GString *hex = g_string_new (NULL);
++		for (guint i = 0; i < buf->len && i < 96; i++) g_string_append_printf (hex, "%02x", (guint8) buf->data[i]);
++		g_print ("RAW uid=%" G_GUINT64_FORMAT ":%" G_GUINT64_FORMAT " msg_id=%u len=%u %s\n", uid_high, uid_low, msg_id, buf->len, hex->str);
++		g_string_free (hex, TRUE);
++	}
++
+ 	g_object_get (sensor,
+ 		      SSC_SENSOR_UID_HIGH, &sensor_uid_high,
+ 		      SSC_SENSOR_UID_LOW, &sensor_uid_low,
+@@ -86,6 +93,7 @@
+ 			return;
+ 		}
+ 
++		if (msg->n_acceleration > 0 && msg->n_acceleration < 3) { GString *v = g_string_new (NULL); for (gsize i = 0; i < msg->n_acceleration; i++) g_string_append_printf (v, " %f", msg->acceleration[i]); g_print ("VALUES n=%zu:%s\n", msg->n_acceleration, v->str); g_string_free (v, TRUE); }
+ 		if (msg->n_acceleration >= 3) {
+ 			x = msg->acceleration[0];
+ 			y = msg->acceleration[1];
+@@ -278,7 +286,7 @@
+ 			cancellable,
+ 			callback,
+ 			user_data,
+-			SSC_SENSOR_DATA_TYPE, "accel",
++			SSC_SENSOR_DATA_TYPE, (g_getenv ("SSC_DATA_TYPE") ? g_getenv ("SSC_DATA_TYPE") : "accel"),
+ 			NULL);
+ }
+ 
+diff -ru src/src/libssc-sensor.c probe/src/libssc-sensor.c
+--- a/src/libssc-sensor.c
++++ b/src/libssc-sensor.c
+@@ -16,6 +16,7 @@
+  * along with this program. If not, see <https://www.gnu.org/licenses/>.
+  */
+ 
++#include <stdlib.h>
+ #include "libssc-client-private.h"
+ #include "libssc-common-private.h"
+ #include "ssc-common.pb-c.h"
+@@ -204,6 +205,11 @@
+ 		return;
+ 	}
+ 
++	if (g_getenv ("SSC_FORCE_CONTINUOUS")) {
++		priv->stream_type = SSC_STREAM_TYPE_CONTINUOUS;
++		priv->sample_rate = (gfloat) atof (g_getenv ("SSC_FORCE_CONTINUOUS"));
++	}
++
+ 	g_info ("Enabling sensor (%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT ") in '%s' mode", priv->uid_high, priv->uid_low, priv->stream_type == SSC_STREAM_TYPE_CONTINUOUS? "continuous" : "on-change");
+ 
+ 	/*
+@@ -233,6 +239,7 @@
+ 	 */
+ 	} else if (priv->stream_type == SSC_STREAM_TYPE_ON_CHANGE) {
+ 		msg_id = SSC_MSG_REQUEST_ENABLE_REPORT_ON_CHANGE;
++		if (g_getenv ("SSC_MSG_ID")) msg_id = (guint32) atoi (g_getenv ("SSC_MSG_ID"));
+ 	} else
+ 		g_assert_not_reached ();
+ 
+@@ -343,8 +350,11 @@
+ 
+ 		/* Only default sensor for data type is reported */
+ 		if (suid_msg != NULL && suid_msg->n_uid > 0) {
+-			priv->uid_high = suid_msg->uid[0]->high;
+-			priv->uid_low = suid_msg->uid[0]->low;
++			gsize idx = g_getenv ("SSC_SUID_INDEX") ? (gsize) atoi (g_getenv ("SSC_SUID_INDEX")) : 0;
++			for (gsize i = 0; i < suid_msg->n_uid; i++) g_print ("SUID[%zu] for %s: %" G_GUINT64_FORMAT ":%" G_GUINT64_FORMAT "\n", i, priv->data_type, suid_msg->uid[i]->high, suid_msg->uid[i]->low);
++			if (idx >= suid_msg->n_uid) idx = 0;
++			priv->uid_high = suid_msg->uid[idx]->high;
++			priv->uid_low = suid_msg->uid[idx]->low;
+ 
+ 			g_debug ("Discovered '%s' sensor (%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT ")", priv->data_type, priv->uid_high, priv->uid_low);
+ 			ssc_suid_response__free_unpacked (suid_msg, NULL);
+@@ -584,7 +594,7 @@
+ 	msg.has_enable_updates = true;
+ 	msg.enable_updates = false;
+ 	msg.has_only_default_values = true;
+-	msg.only_default_values = true;
++	msg.only_default_values = (g_getenv ("SSC_ALL_SUIDS") == NULL);
+ 
+ 	buf = g_array_new (FALSE, FALSE, 1);
+ 	g_array_set_size (buf, ssc_suid_request__get_packed_size (&msg));

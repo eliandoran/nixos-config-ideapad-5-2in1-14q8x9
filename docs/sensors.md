@@ -1,0 +1,185 @@
+# Sensors, tablet mode and screen rotation
+
+State of the investigation on 2026-11-16, written so that someone new can continue it. Nothing described here is packaged in this repository yet: the working setup was run by hand from a scratch directory.
+
+Machine: 83GH, BIOS Q1CN30WW, stock kernel 7.3.4, device tree from jglathe/linux_ms_dev_kit, Lenovo ADSP firmware loaded.
+
+Each claim is marked **measured** (observed on the machine), **read** (taken from firmware tables, vendor configuration or another project's notes) or **inferred**.
+
+## Summary
+
+- Both accelerometers work under Linux. They are two Bosch BMI3x0 IMUs, one in the display and one in the keyboard half, and they hang off the ADSP's sensor core, not off a bus Linux can see. **Measured.**
+- Getting them needs a file server for the DSP with write support. The stock `hexagonrpcd` 0.4.0 crashes the ADSP, and an ADSP crash freezes this machine. **Measured, twice.**
+- Lenovo's own hinge-angle sensor on the DSP is visible but refuses to start, so the firmware's laptop/tent/stand/tablet reporting stays dormant. **Measured.**
+- The embedded controller exposes one bit that follows tablet mode and needs none of the above. **Measured.**
+- Not done: packaging, `iio-sensor-proxy` integration, a `SW_TABLET_MODE` switch, the gyroscopes, any light or proximity sensor.
+
+## Safety: read this first
+
+Two of the three attempts on 2026-11-16 took the machine down.
+
+- Writing `stop` to the ADSP's remoteproc `state` reset the SoC at once, with nothing logged. The Surface Pro 11 project documents the same. Never do it.
+- An ADSP firmware crash is followed by the kernel restarting the ADSP, and on this kernel that restart hit a NULL pointer dereference in `clk_q6dsp_prepare` (`snd_q6dsp_common`, reached from the audio clock driver's probe) five seconds later. The desktop froze. This is a kernel bug independent of sensors, and it is unreported.
+- Before any run, the remoteproc `recovery` attribute of the ADSP was set to `disabled`, on the theory that a crash would then leave the ADSP down (no battery status until reboot) without reaching the restart path. No crash happened afterwards, so this safety net is **untested**.
+- Do not attach to the sensor domain again in a boot where the kernel log already has `crash detected in adsp`.
+- The Surface Pro 11 notes report the CDSP asserting around sensor streams starting and stopping. That was not seen here in about fifteen short streams, and whether a CDSP restart is safe on this kernel is unknown.
+
+Warn whoever is at the keyboard, and have them save their work, before anything in this document is run.
+
+## How the hardware is wired
+
+- The IMUs are on I2C or I3C instances owned by the ADSP's sensor core (protection domain `sensor_pd`). The device tree has no node for them and should not get one. **Read**, from the vendor's sensor configuration, which names `bmi3x0` instances 0 (display) and 1 (keyboard).
+- On Windows the client is Qualcomm's sensor driver, bound to two ACPI stubs ("Sensor Platform Device - Display" and "- Keyboard"). **Read.**
+- The sibling clamshell, the IdeaPad Slim 5x (83HL), has no sensors at all according to its owner's analysis, which also notes that Lenovo's specification lists an accelerometer only for the 2-in-1. **Read**, from mich-de/ubuntu-ideapad-slim5x-83hl.
+
+## The working recipe
+
+### 1. Kernel side
+
+Nothing to change. Already present on the stock kernel: `/dev/fastrpc-adsp`, QRTR, and the ADSP advertising QMI service 400 ("Snapdragon Sensor Core"), visible with `qrtr-lookup`. The service is registered whether or not the sensor core has its configuration, so its presence proves nothing. **Measured.**
+
+### 2. Files the DSP asks for
+
+They come from the owner's Windows installation and must never be committed here. Two sources, both on the Windows system partition (BitLocker-encrypted on this unit; it was unlocked read-only with `cryptsetup --type bitlk --readonly` and mounted with `ntfs3`):
+
+| Source on Windows | Content |
+|---|---|
+| `Windows/System32/DriverStore/FileRepository/qcsensorsconfigcrd8380.inf_arm64_*/` | about 60 sensor configuration JSONs, `json.lst`, `sns_reg_config`, and six platform identity files (`hw_platform`, `soc_id`, ...) |
+| `Windows/System32/drivers/DriverData/QUALCOMM/fastRPC/persist/sensors/registry/` | the registry the DSP built under Windows: a `registry/` directory of about 340 entries, plus `sns_reg_version` and `parsed_file_list.csv` beside it. Per unit: it holds the factory calibration of both IMUs. |
+
+This unit has no `fastRPC/vendor/etc/sensors/config` override folder, which the Surface Pro 11 has.
+
+Layout to serve, relative to the directory given to `hexagonrpcd -R`:
+
+```
+sensors/config/                 the JSONs and json.lst
+sensors/sns_reg.conf            the package's sns_reg_config
+sensors/persist/sns_reg_version
+sensors/persist/parsed_file_list.csv
+sensors/persist/registry/       the registry entries; must be writable
+socinfo/                        the six platform identity files
+```
+
+Three details decide whether it works. All three were **measured** here and match the Surface Pro 11 notes:
+
+- **Line endings.** Every text file in the package is CRLF. `sns_reg.conf`, `json.lst` and the `socinfo` files must be converted to LF, or the DSP asks for a registry path ending in a carriage return and finds nothing. The JSONs and registry entries can stay as they are.
+- **Modification times.** Copy with times preserved (`cp -p`), and restore the time after stripping CRs. The registry records a timestamp per configuration file, and the DSP discards and rebuilds the whole registry when they differ. On this unit the recorded stamps equalled the package files' mtimes exactly.
+- **The platform identity files are served as Windows ships them**, even though they describe Qualcomm's reference board (`hw_platform` is `CRD`, `soc_id` is not this chip's). The JSONs are matched against those values.
+
+### 3. A file server that can write
+
+The DSP writes to its registry at every attach. Stock `hexagonrpcd` refuses writes, and this firmware treats that as fatal: the kernel logs `PDM: service 'sensor_process' crash` with an assertion in `sns_registry_sensor.c`, and the whole ADSP goes down. The same failure is reported upstream as linux-msm/hexagonrpc issue 29, on the 83HL.
+
+What worked: the `sp11-sensors` branch of FadyAckad/hexagonrpc at commit `40e5041` (upstream `598b591` plus five commits). It adds real writes confined to the registry tree, serves the registry's parent directory, and answers unsupported requests instead of exiting. It is not merged upstream. It builds by overriding `src` on nixpkgs' `hexagonrpc` package, with `-Dhexagonrpcd_verbose=true` to log every request.
+
+```
+hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R <dir>
+```
+
+It only attaches to the existing sensor domain. On a healthy attach the log shows a burst of reads, then writes, then three renames of a temporary file into the registry. Refusals of `oemconfig.so`, `sns_tppe.so` and one Windows test path are normal. The server needs root, or a udev rule granting access to `/dev/fastrpc-adsp`.
+
+The DSP reads its configuration once per ADSP boot. A failed first attempt cannot be retried without a reboot.
+
+### 4. Reading sensors
+
+`ssccli` from libssc, as an unprivileged user:
+
+```
+ssccli --sensor accelerometer
+```
+
+nixpkgs' libssc 0.2.2 was enough for this. Results, laptop open on a desk, **measured**:
+
+| Sensor | Reading (m/s²) | Meaning |
+|---|---|---|
+| default accelerometer | X≈1.1, Y≈9.2, Z≈3.3 | the display, upright and leaning back about 20° |
+| the other accelerometer | X≈-0.8, Y≈-0.2, Z≈-10.1 | the keyboard half, lying flat |
+
+Both magnitudes are within a few percent of gravity. The display's sign convention matches the Surface Pro 11's (Y positive when upright), for which that project sets `ACCEL_MOUNT_MATRIX="-1,0,0;0,-1,0;0,0,1"` for `iio-sensor-proxy`. The same matrix probably applies here; it was not tested.
+
+## What the sensor core advertises
+
+Found with a probe build of libssc (see "The probe" below). **Measured.**
+
+| Data type | Count | Notes |
+|---|---|---|
+| `accel` | 2 | BMI3x0; both stream |
+| `gyro` | 2 | BMI3x0; discovered, never streamed |
+| `sensor_temperature`, `motion_detect` | 2 each | BMI3x0; discovered only |
+| `gravity` | 1 | Qualcomm fusion; streams |
+| `tilt`, `amd`, `sig_motion` | 1 each | Qualcomm algorithms; `amd` answered |
+| `hinge_angle` | 1 | name `angle`, vendor BOSCH, on-change; refuses to start, see below |
+| `angle`, `sns_angle`, `device_orient` | 0 | not advertised under these names |
+
+Light, proximity, magnetometer and pressure sensors were not queried. The package has configuration for such chips, but those files describe the reference board, and whether the 83GH carries any of them is unknown.
+
+libssc asks for the default sensor of a type only, which is the display accelerometer. Reaching the keyboard one needs a lookup that returns every sensor of the type.
+
+## The hinge angle
+
+### Lenovo's design
+
+- The vendor configuration has an algorithm `sns_angle` that takes both accelerometers and has thresholds for the posture: laptop up to 172°, flat up to 200°, stand or tent up to 350°, tablet up to 360°. It names three output GPIOs (224, 232, 234). A second entry, `hingeangle`, names GPIO 174 with thresholds at 170° and 190°. **Read.**
+- The embedded controller has a mode register with five values (1 laptop, 2 flat, 3 tablet, 4 stand, 5 tent) and an event for changes of it; the firmware's own description calls the register "Gsensor mode". **Read**, from the ACPI tables.
+- Three pins are enough to encode five modes, so the likely chain is: DSP algorithm, three GPIOs, embedded controller, mode register. **Inferred.** Nothing was seen moving on that path.
+
+### What happens under Linux
+
+- With the sensor core running and both accelerometers streaming, the mode register stays at 1 and no event arrives while the screen is folded all the way round. **Measured.**
+- Subscribing to `hinge_angle` returns a standard error event (message id 130, error 2, "not supported") for both of libssc's requests: the on-change request (514) and the streaming request (513) with a sample rate. **Measured.** The sensor presumably needs a vendor-specific request that the Windows driver knows. Guessing message ids at this DSP is not worth the risk of a crash.
+- The Surface Pro 11 project offers nothing here. It takes tablet mode from its keyboard cover's controller and never uses a hinge sensor.
+
+### Two ways to get tablet mode without it
+
+1. **The embedded controller's status bit.** Register `0xB6`, bit 1, reads 1 with the screen folded back and 0 otherwise (`0x1e` against `0x1c` on this unit, with bit 2 being AC power). **Measured** once in each direction, with the sensor core not running; worth repeating before relying on it. No event announces the change, so it has to be polled. Its origin is unknown; a Hall sensor at full fold would fit. **Inferred.**
+2. **Compute the angle** from the two gravity vectors about the hinge axis, with Lenovo's thresholds. This also distinguishes tent and stand. It cannot work while the hinge axis is vertical (the laptop held like an open book), where the bit above can serve as a fallback. Not implemented.
+
+Either way, the result has to reach the desktop as a `SW_TABLET_MODE` switch, for example from a small daemon through a `uinput` device. This matters for rotation too: with a touchscreen and an attached keyboard and touchpad, GNOME only offers auto-rotation when a tablet-mode switch says so. **Read**, from the Surface Pro 11 notes on mutter.
+
+## The embedded controller
+
+Reached read-only with `i2cget` from i2c-tools. **Measured** unless marked.
+
+- I2C address `0x76` on the controller the device tree calls `i2c5` (`/dev/i2c-2` on the running system; check the bus number, it is not stable). The device tree has no node for it and no driver is bound.
+- Registers are read as SMBus byte data. The firmware reads a few as longer blocks. (**Read.**)
+- `0x00`: pending event, read to dequeue. `0x04`: sub-event for event 4. `0x0A`: posture mode. `0xB6`: status byte described above. (Meanings **read** from the ACPI tables; `0x0A` and `0xB6` values **measured**.)
+- It is not the controller of the X1E reference design or the Yoga Slim 7x: those use event register `0x05`, and their drivers will not fit. The 83HL's controller is different again (another address and protocol). (**Read.**)
+- Only reads were ever sent. Writing registers is unexplored and should stay that way without a reason.
+
+The ACPI tables also describe a "laptop or slate indicator" on a GPIO (pin 95). It stayed low with a pull-up applied and produced no interrupt while folding. **Measured.** It is probably driven by the same dormant chain. **Inferred.**
+
+## The probe
+
+`docs/sensors/libssc-probe.patch` is a diagnostic patch against libssc `main` (0.4.4, Codeberg, DylanVanAssche/libssc). It is not meant for packaging. It makes `ssccli --sensor accelerometer` take its behaviour from the environment:
+
+| Variable | Effect |
+|---|---|
+| `SSC_DATA_TYPE=<name>` | look up and subscribe to this data type instead of `accel` |
+| `SSC_ALL_SUIDS=1` | ask for every sensor of the type, and print them |
+| `SSC_SUID_INDEX=<n>` | use the n-th one returned |
+| `SSC_FORCE_CONTINUOUS=<Hz>` | send the streaming request with this rate |
+| `SSC_MSG_ID=<n>` | send this message id as the on-change request |
+
+It also prints every event for the chosen sensor as `RAW ... msg_id=... <hex>`. Run with `-v` to see the attributes (name, vendor, stream type). Build it by overriding `src` on nixpkgs' `libssc` with the patched tree and `doCheck = false`.
+
+## Where to go next
+
+In rough order of value:
+
+1. **Package the file server.** The fork pinned by commit, and a service started by a udev rule when `/dev/fastrpc-adsp` appears. It must refuse to attach after an ADSP crash in the same boot. The served tree lives under `/var/lib`, because the registry is written to and is per unit.
+2. **An extraction script** that builds that tree from a mounted Windows partition, with the three details from step 2. The files stay out of this repository.
+3. **Rotation.** `iio-sensor-proxy` 3.9 has SSC drivers behind a build option, which nixpkgs enables. Needed: the udev properties that turn on `ssc-accel` for the FastRPC node, and the mount matrix, to be confirmed by rotating the machine.
+4. **Tablet mode.** Start with the embedded controller's bit, since it is proven and adds no sensor stream. Add the computed angle later if tent and stand are wanted.
+5. **Check two clients on one accelerometer**, if a daemon and `iio-sensor-proxy` are both to read the display IMU.
+6. **Suspend.** On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
+7. **Report the kernel oops** on ADSP restart, with the trace. It makes every ADSP fault a freeze.
+8. **Find out what is behind `hinge_angle`**, if the firmware's own posture reporting is wanted. The Windows sensor driver is the place to look.
+
+## Sources
+
+- FadyAckad/fedora-linux-surface-pro-11, `docs/sensors.md` and `docs/tablet-mode.md`: the same sensor framework on the same SoC family, working, with the reasoning written down. The most useful reference by far.
+- FadyAckad/hexagonrpc, branch `sp11-sensors`: the file server that worked.
+- linux-msm/hexagonrpc, issues 19 and 29, pull request 21: the read-only registry problem upstream.
+- mich-de/ubuntu-ideapad-slim5x-83hl: the sibling 83HL, including its sensor analysis and embedded controller notes.
+- jglathe/linux_ms_dev_kit, discussion 37: the 83GH's general Linux status.
+- DylanVanAssche/libssc (Codeberg) and linux-msm/hexagonrpc: the client library and the file server.
