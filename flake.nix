@@ -36,6 +36,17 @@
           text = builtins.readFile ./tools/extract-firmware.sh;
         };
 
+        # The DTBs the default configuration boots with: the stock kernel's,
+        # plus the 83GH's from modules/device-tree.nix, without overlays. The
+        # quickest check of a change to the device tree build.
+        dtbs =
+          (nixpkgs.lib.nixosSystem {
+            modules = [
+              self.nixosModules.default
+              { nixpkgs.hostPlatform = system; }
+            ];
+          }).config.hardware.deviceTree.package;
+
         # The kernel that hardware.ideapad-83gh.kernel.trim builds, taken from
         # a system with the option on so that it is the same derivation. For
         # building or timing it on its own (docs/kernel-build.md).

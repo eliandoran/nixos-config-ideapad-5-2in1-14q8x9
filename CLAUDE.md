@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 A NixOS flake for one machine: the Lenovo IdeaPad 5 2-in-1 14Q8X9 (machine type 83GH), a Snapdragon X Plus (X1P42100, aarch64) convertible. The goal is a configuration that anyone with this laptop can use, so the repository is written to be public.
 
-It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot, the audio topology the sound card needs, and an optional hookup for the Lenovo firmware the owner extracts from Windows (`nix run .#extract-firmware`), and an option, off by default, that trims the kernel configuration for faster local builds. Kernel fixes live in `modules/kernel-fixes/`, all behind one switch that is also off by default (`hardware.ideapad-83gh.kernel.fixes`); there is no option per fix. One limits the panel brightness range to the levels the panel responds to; the other applies the unmerged DisplayPort HDR series, for 10 bits per colour on the panel from the first boot (both in `docs/display.md`). The device tree, sensors and the other kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
+It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot, the 83GH device tree (`modules/device-tree.nix`: Jens Glathe's, fetched unmodified from jglathe/linux_ms_dev_kit and compiled against the booted kernel's dtsi files), the audio topology the sound card needs, and an optional hookup for the Lenovo firmware the owner extracts from Windows (`nix run .#extract-firmware`), and an option, off by default, that trims the kernel configuration for faster local builds. Kernel fixes live in `modules/kernel-fixes/`, all behind one switch that is also off by default (`hardware.ideapad-83gh.kernel.fixes`); there is no option per fix. One limits the panel brightness range to the levels the panel responds to; the other applies the unmerged DisplayPort HDR series, for 10 bits per colour on the panel from the first boot (both in `docs/display.md`). Sensors and the other kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
 
 ## Documentation
 
@@ -29,7 +29,7 @@ Other projects this one draws on. Check them before reinventing something, and p
 | Repository | What it is | Use it for |
 |---|---|---|
 | [kuruczgy/x1e-nixos-config](https://github.com/kuruczgy/x1e-nixos-config) | NixOS for X1E80100 laptops (Yoga Slim 7x, ThinkPad T14s) | origin of `modules/platform.nix` (`docs/platform-settings.md`); its ISO builder, when this repo needs an installer; a possible eventual home for an 83GH device entry |
-| [jglathe/linux_ms_dev_kit](https://github.com/jglathe/linux_ms_dev_kit) | Jens Glathe's kernel tree for Snapdragon X laptops | the 83GH device tree (`x1p42100-lenovo-ideapad-5-2in1.dts`, not in mainline yet); discussion 37 for the 83GH's status, from its maintainer, who owns one |
+| [jglathe/linux_ms_dev_kit](https://github.com/jglathe/linux_ms_dev_kit) | Jens Glathe's kernel tree for Snapdragon X laptops | the 83GH device tree (`x1p42100-lenovo-ideapad-5-2in1.dts`, not in mainline yet), which `modules/device-tree.nix` fetches by commit; discussion 37 for the 83GH's status, from its maintainer, who owns one |
 | [FadyAckad/fedora-linux-surface-pro-11](https://github.com/FadyAckad/fedora-linux-surface-pro-11) | Fedora on the Surface Pro 11 (X1E80100), thoroughly documented | the sensor stack, working, with packaging and failure modes (`docs/sensors.md`, `docs/tablet-mode.md`); display, 10-bit colour and HDR (`docs/display.md`); its kernel patch list. The most useful reference for anything on the ADSP |
 | [FadyAckad/hexagonrpc](https://github.com/FadyAckad/hexagonrpc), branch `sp11-sensors` | fork of the DSP file server with registry write support | the only file server that works with this firmware; pin by commit (`40e5041` was tested) |
 | [mich-de/ubuntu-ideapad-slim5x-83hl](https://github.com/mich-de/ubuntu-ideapad-slim5x-83hl) | Ubuntu on the IdeaPad Slim 5x (83HL), the clamshell sibling | ACPI analysis, embedded controller and sensor findings for the closest related model; note its embedded controller differs from the 83GH's |
@@ -43,6 +43,7 @@ Other projects this one draws on. Check them before reinventing something, and p
 ```sh
 nix flake check     # evaluate every output; run before each commit
 nix fmt             # format all Nix files (nixfmt-tree)
+nix build .#dtbs    # just the device tree; the quickest check of a change to it
 ```
 
 There are no tests. Validation is: it evaluates, it builds, and it boots on the laptop.

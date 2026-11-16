@@ -4,6 +4,7 @@
 {
   imports = [
     ./platform.nix
+    ./device-tree.nix
     ./kernel-fixes
     ./firmware.nix
     ./audio.nix

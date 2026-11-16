@@ -16,8 +16,8 @@
 
   # ARM laptops of this generation boot Linux from a device tree, not ACPI
   # (the kernel logs "ACPI: Interpreter disabled"). Without this the boot
-  # entry carries no DTB and the kernel cannot start. Which DTB is selected
-  # elsewhere.
+  # entry carries no DTB and the kernel cannot start. The DTB itself comes
+  # from device-tree.nix.
   hardware.deviceTree.enable = true;
 
   boot.kernelParams = [
