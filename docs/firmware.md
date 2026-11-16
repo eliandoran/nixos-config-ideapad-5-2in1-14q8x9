@@ -99,12 +99,11 @@ Either way, the files end up in the system closure. Do not push it to a public b
   | `qcvss8380_pa.mbn` | `qcom_iris` | not while `qcom_iris` is blacklisted (`platform.nix`). The 7.3.4 driver does support this video codec (`qcom,x1p42100-iris`), so it is needed as soon as the blacklist goes |
   | `*.jsn` | a userspace pd-mapper | no |
 
-  The `.jsn` files would only be read by a userspace pd-mapper, and none is installed or running (no `pd-mapper`, `tqftp` or `rmtfs`). The in-kernel `qcom_pd_mapper` is loaded and has a built-in table for `qcom,x1p42100` (**read**). Since the ADSP's charger and audio domains report in at every boot (**measured**), it is that table that answers. So neither the script nor the module takes them. Not yet confirmed by a boot without them.
+  The `.jsn` files would only be read by a userspace pd-mapper, and none is installed or running (no `pd-mapper`, `tqftp` or `rmtfs`). The in-kernel `qcom_pd_mapper` is loaded and has a built-in table for `qcom,x1p42100` (**read**). Since the ADSP's charger and audio domains report in at every boot (**measured**), it is that table that answers. So neither the script nor the module takes them. Confirmed by a boot without them on 2026-11-16: both DSPs running, the charger and audio domains reported in, the battery reporting its energy, voltage and cycle count, the sound card and its speaker, microphone and HDMI devices present, and no kernel error that the previous boot (with the files) did not also log. **Measured.**
 - **Compressed.** NixOS compresses firmware with zstd, and the stock kernel reads it (`CONFIG_FW_LOADER_COMPRESS_ZSTD=y`). **Measured.**
 
 ## Open points
 
 1. Run the script from WSL.
-2. Boot without the `.jsn` files and confirm that battery status and audio still work. If they do not, add them back to the script and the module.
-3. Find a source for owners who have removed Windows, such as Lenovo's driver download for this model.
-4. Ask Lenovo to submit the 83GH firmware to linux-firmware, as they did for 83ED and 21N1. That would make all of this unnecessary.
+2. Find a source for owners who have removed Windows, such as Lenovo's driver download for this model.
+3. Ask Lenovo to submit the 83GH firmware to linux-firmware, as they did for 83ED and 21N1. That would make all of this unnecessary.
