@@ -67,10 +67,73 @@ NVMe Sensor 1 sat at 91 to 92 °C over several reads, above the drive's Composit
 
 ## Fan
 
+Under Linux:
+
 - No hwmon device has `fan*` or `pwm*` attributes. **Measured.**
 - The `yogafan` driver is in the kernel and bound to nothing. It is an ACPI driver, and this machine boots from a device tree (`/sys/firmware/acpi` does not exist). **Measured.** It would not apply here anyway. **Inferred.**
-- The embedded controller (I2C `0x76`, see `docs/sensors.md`) is the likely owner of the fan. **Inferred.** Its registers for fan speed or thermal policy, if any, have not been identified. The ACPI tables have not been read for fan or thermal-zone methods.
 - Whether the fan responds to load under Linux has not been tested.
+
+## The embedded controller in the ACPI tables
+
+**Read**, from the DSDT in the BIOS update capsule. It has the lid on pin `0x5C` and differs from the 83HL's DSDT, so it is taken to be the 83GH's. The capsule names no model. Windows reaches all of this through ACPI; under Linux, nothing does.
+
+- **The device.** ACPI device `\_SB.I2C6` is QUP 0 serial engine 5 at `0xB94000`, the controller the device tree calls `i2c5` (`/dev/i2c-2` on the running system).
+  - The embedded controller sits on it at address `0x76`, 400 kHz: the same controller as in `docs/sensors.md`. There is no second controller at `0x60` as on the 83HL.
+  - Each register is a GenericSerialBus field: a write of the register number, then a read of a fixed length.
+- **Temperatures.** Register `0x0C` is an 8-byte block of temperatures, one byte each, in °C.
+  - The firmware's thermal zones TZ39 to TZ43 read bytes 0 to 4.
+  - TZ39 throttles all eight CPUs and the GPU. Its passive trip defaults to 64.85 °C, and its critical trip is 99.85 °C.
+  - TZ40 acts on the Wi-Fi, TZ41 on a device `PMBM`, and TZ42 and TZ43 on the GPU. All four are at 94.85 °C, passive and critical.
+  - TZ44 and TZ45 read the embedded controller another way, but their `_STA` is 0, so they are disabled.
+- **Fan speed.**
+  - A WMI device (`\_SB.I2C6.AMW0`, class `HUAQIN_MFG_DATA_ULONG`, a manufacturing interface from the ODM) exposes the controller's registers `0xB0` to `0xFE` one method each. Its MOF names them; it was decompressed with bmfdec.
+  - `GetFan1Speed` reads `0xB9` and `GetFan2Speed` reads `0xBA`, two bytes each. `SetFan1Speed` writes `0xBB` and `SetFan2Speed` writes `0xBC`, one byte each.
+  - The same interface's `GetEventStatus` reads `0xB6`, the status byte `docs/sensors.md` measured, which supports the mapping.
+  - It also has `GetTypecTemperature` (`0xD6`) and battery readings (`0xC2` to `0xCA`).
+  - The units of the fan speed are not stated.
+- **Fan mode.**
+  - A second WMI device (`\_SB.GZFD`) implements Lenovo's `LENOVO_GAMEZONE_DATA` interface (GUID `887B54E3-DDDC-4B2C-8B88-68A26A8835D0`). Its MOF lists fan speed methods, but the code implements only the smart fan mode, methods 43 to 45.
+  - Setting a mode writes register `0x07`: `0x11` quiet, `0x14` balanced, `0x15` performance.
+  - It also moves TZ39's passive trip. With AC power, which is bit 2 of `0xB6`, the trip is 53.85 °C for quiet, 59.85 °C for balanced and 62.85 °C for performance. On battery each is 5 °C lower. All are lower again when byte 6 of the temperature block reads below 10 °C.
+  - `0x07` is read back for the current mode, and a change raises WMI event `0xE3`.
+- **Measured under Linux**, on 2026-11-16, on AC power:
+  - How it was read: as root with `i2ctransfer -y 2 w1@0x76 <reg> r<len>`, the same transaction the ACPI fields describe. Register `0x00` was never read.
+  - The run: one sample, then all 8 cores loaded for 90 s, then 60 s of cooling. It started straight after a kernel build: the load average was 12 to 16, and the fan was audibly still running high (observed by the owner). So the "idle" values below are not idle.
+  - `0xB9` read `0x0E92` to `0x0EC0`, little-endian, which is 3730 to 3776. It barely changed through the run, which matches a fan already near its top speed from the build. The run says nothing about whether the speed can change.
+  - `0xBA` read 0 throughout: there is one fan.
+  - `0x07` read `0x00`, which is none of the three modes. Nothing has set it since boot.
+  - `0xB6` read `0x1c`: AC power, laptop posture.
+  - The temperature block at the start was 60, 51, 66, 45, 62, 0, 29, 0 °C.
+    - Under load, byte 0 (TZ39) rose to 74 °C and byte 2 (TZ41) to 79 °C, and both fell again in the cool-down.
+    - Bytes 1, 3 and 4 moved by a few degrees.
+    - Byte 6 stayed at 29 °C. That is close to the battery's 30.5 °C, but whether it is the battery is unconfirmed.
+  - The CPU sensor `cpu0-3-btm` reached 93 °C.
+  - A second run sampled every 15 s while the build continued. When the load fell from 13 to 10 and byte 0 dropped to 52 °C, `0xB9` fell to 3327 and then 3180. It went back to about 3740 when the load returned.
+    - So `0xB9` is the live fan speed, in RPM. **Inferred**, from the values.
+    - The controller varies the fan with temperature under Linux, with no mode set and nothing from the operating system. **Measured.**
+- **Inferred**, and not tested:
+  - The embedded controller runs the fan by itself, from its temperatures and the mode in `0x07`.
+  - TZ39 is the case-temperature zone Windows throttles on, the counterpart of the keyboard zone on Qualcomm's reference laptop.
+  - The controller does not keep Windows' mode across a reboot, since `0x07` read `0x00` under Linux.
+
+## What Windows does
+
+**Read**, from the laptop's own Windows installation (driver store, registry hives exported read-only with hivex, and strings in Lenovo's binaries). Nothing was run on Windows.
+
+- **The dispatcher sets the mode.** Lenovo's dispatcher service (`LenovoProcessManagement`, binary `LNVDispatcherService.exe`, from the `lnvprocessmanagement` driver package) sets the fan mode at run time.
+  - It calls `LENOVO_GAMEZONE_DATA` on instance `ACPI\PNP0C14\GMZN_0`, which is `\_SB.GZFD` above.
+  - Its log strings show it choosing modes from detected usage scenarios and from the Windows power slider, not from a fixed setting.
+  - It also logs `fanSpeed1` and `fanSpeed2`.
+- **The saved state** is under `Services\LenovoProcessManagement\Performance\PowerSlider`: `ITS_CurrentSetting` 3, `ITS_AutomaticModeSetting` 4, `PowerSlider` 4.
+  - The firmware's `SetSmartFanMode` accepts 0x11 to 0x15. So setting 3 is most likely 0x13, which the firmware writes to the controller as balanced (`0x14`). **Inferred**, from the method's arguments; the mapping is not documented.
+- **Not installed:** Lenovo's older thermal service (`LITSSVC`), and Vantage's settings for this.
+- **Microsoft's own thermal drivers** are generic and carry no fan settings for this machine: `mptfthermalpolicy`, `mptfpowerlimitclient` and `c_thermal`, the Microsoft Platform Tuning Framework and the thermal class filter.
+- **Also found:** the dispatcher reads `LENOVO_GSENSOR_DATA` on `ACPI\PNP0C14\YMC_0`. This is a WMI interface for the posture sensor, relevant to `docs/sensors.md`.
+
+Compared with Linux:
+
+- The fan itself is under the controller's control on both. On Windows a mode is set; on Linux the controller runs with mode `0x00`.
+- Windows also throttles CPU and GPU on TZ39 from 49 to 63 °C, depending on mode and power source. Linux has nothing that does this, so under sustained load the case can run hotter than on Windows. **Inferred.**
 
 ## What others have done
 
@@ -112,5 +175,6 @@ People report thermal shutdowns under long full load on the ThinkPad T14s and th
 ## Not yet done
 
 - A sustained load, logging the CPU clusters, the GPU, the NVMe and the clock speeds, to find where the frequency drops and whether the fan responds. Safe: it does not involve the ADSP.
-- The thermal and fan parts of the ACPI tables, and what the embedded controller exposes for them.
+- A baseline from a truly idle machine: the lowest fan speed, and whether the fan stops.
+- Decide whether to write a mode to `0x07`. That would be the first write to the embedded controller.
 - The NVMe SMART log.
