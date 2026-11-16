@@ -16,8 +16,7 @@
     in
     {
       # Hardware support for the 83GH, to be imported by a system configuration.
-      # Empty for now: this flake is only a skeleton.
-      nixosModules.default = { };
+      nixosModules.default = ./modules;
 
       # `nix fmt`
       formatter.${system} = pkgs.nixfmt-tree;
