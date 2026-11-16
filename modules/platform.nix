@@ -74,8 +74,9 @@
   systemd.tpm2.enable = false;
   boot.initrd.systemd.tpm2.enable = false;
 
-  # The Iris video decoder driver. x1e-nixos-config blacklists it for causing
-  # kernel crashes on the X1E laptops. Carried over as is: it has not been
-  # tested on the 83GH, so this may be stricter than this model needs.
-  boot.blacklistedKernelModules = [ "qcom_iris" ];
+  # The Iris video decoder (qcom_iris) is not blacklisted, unlike in
+  # x1e-nixos-config, which reports crashes with it on the X1E80100 laptops:
+  # on the 83GH (X1P42100, which the stock driver matches by its own
+  # compatible) it decoded every codec it offers bit-exactly, across two
+  # suspends, without a kernel message (docs/video.md).
 }

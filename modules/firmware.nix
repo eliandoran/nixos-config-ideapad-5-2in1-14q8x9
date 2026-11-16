@@ -27,8 +27,8 @@ let
   # The names are Windows' own, which the device tree keeps.
   firmwareDir = "qcom/x1p42100/LENOVO/83GH";
 
-  # Named by the device tree. The video firmware is unused while qcom_iris is
-  # blacklisted (platform.nix), but the device tree names it, so it is kept.
+  # Named by the device tree. The video firmware is loaded by qcom_iris when
+  # the hardware video decoder or encoder is first opened (docs/video.md).
   #
   # The .jsn maps that Windows ships next to the DSP images are left out: only
   # a userspace pd-mapper reads them, and the stock kernel's built-in
