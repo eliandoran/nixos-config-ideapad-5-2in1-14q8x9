@@ -1,9 +1,11 @@
 # Hardware support for the Lenovo IdeaPad 5 2-in-1 14Q8X9 (83GH).
-# Importing this module is the opt-in; there is no enable option.
+# Importing this module applies what every 83GH needs; optional parts have
+# their own options, all off by default.
 {
   imports = [
     ./platform.nix
     ./firmware.nix
     ./audio.nix
+    ./kernel-trim.nix
   ];
 }

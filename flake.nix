@@ -35,6 +35,20 @@
           ];
           text = builtins.readFile ./tools/extract-firmware.sh;
         };
+
+        # The kernel that hardware.ideapad-83gh.kernel.trim builds, taken from
+        # a system with the option on so that it is the same derivation. For
+        # building or timing it on its own (docs/kernel-build.md).
+        linux-trimmed =
+          (nixpkgs.lib.nixosSystem {
+            modules = [
+              self.nixosModules.default
+              {
+                nixpkgs.hostPlatform = system;
+                hardware.ideapad-83gh.kernel.trim = true;
+              }
+            ];
+          }).config.boot.kernelPackages.kernel;
       };
 
       # `nix fmt`
