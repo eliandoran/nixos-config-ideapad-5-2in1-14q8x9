@@ -29,6 +29,21 @@
 # Fetched from the linux-arm-msm archive on lore.kernel.org: its `all` view
 # returns each message once per list that carried it, and patch then sees
 # every hunk twice.
+#
+# One patch of our own goes on top, for a monitor on the HDMI port across
+# suspend; found in the DRM debug log (docs/display.md), not sent upstream.
+#
+# - patches/drm-msm-dp-exit-phy-on-runtime-suspend.patch. Without it, every
+#   AUX transfer to the DP-to-HDMI bridge timed out after resume
+#   (dpu_dp_aux: 0x00102 AUX -> (ret=-110)) until a reboot, and both
+#   displays stayed black. An HPD plug handled during suspend entry powers
+#   the PHY back on after the stream was disabled; system sleep then forces
+#   the runtime suspend, which deinitializes the controller but, for
+#   external DP, leaves the PHY marked initialized; after resume the plug
+#   handler skips the PHY's initialization. The patch powers the PHY down in
+#   runtime suspend for external DP too, as for eDP. The runtime suspend is
+#   the same in mainline; the series' HPD ordering is what reaches it with
+#   the PHY on. Booted: AUX works after resume, and the stream starts.
 {
   config,
   lib,
@@ -155,12 +170,19 @@ let
 in
 {
   config = lib.mkIf config.hardware.ideapad-83gh.kernel.fixes {
-    boot.kernelPatches = map (p: {
-      inherit (p) name;
-      patch = pkgs.fetchpatch {
-        url = "https://lore.kernel.org/linux-arm-msm/${p.id}@radxa.com/raw";
-        inherit (p) hash;
-      };
-    }) series;
+    boot.kernelPatches =
+      map (p: {
+        inherit (p) name;
+        patch = pkgs.fetchpatch {
+          url = "https://lore.kernel.org/linux-arm-msm/${p.id}@radxa.com/raw";
+          inherit (p) hash;
+        };
+      }) series
+      ++ [
+        {
+          name = "drm-msm-dp-exit-phy-on-runtime-suspend";
+          patch = ./patches/drm-msm-dp-exit-phy-on-runtime-suspend.patch;
+        }
+      ];
   };
 }

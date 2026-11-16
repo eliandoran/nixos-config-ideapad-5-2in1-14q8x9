@@ -1,0 +1,21 @@
+--- a/drivers/gpu/drm/msm/dp/dp_display.c
++++ b/drivers/gpu/drm/msm/dp/dp_display.c
+@@ -1540,10 +1540,15 @@
+ 
+ 	disable_irq(dp->irq);
+ 
+-	if (dp->msm_dp_display.is_edp) {
+-		msm_dp_display_host_phy_exit(dp);
++	/*
++	 * The PHY does not keep its state across the controller's deinit, so
++	 * power it down for external DP too. System sleep forces this suspend
++	 * while a sink is plugged in; left marked initialized, the PHY would be
++	 * skipped by the next plug, and every AUX transfer would then time out.
++	 */
++	msm_dp_display_host_phy_exit(dp);
++	if (dp->msm_dp_display.is_edp)
+ 		msm_dp_aux_hpd_disable(dp->aux);
+-	}
+ 	msm_dp_display_host_deinit(dp);
+ 
+ 	return 0;
