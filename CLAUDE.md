@@ -6,14 +6,32 @@ Guidance for Claude Code when working in this repository.
 
 A NixOS flake for one machine: the Lenovo IdeaPad 5 2-in-1 14Q8X9 (machine type 83GH), a Snapdragon X Plus (X1P42100, aarch64) convertible. The goal is a configuration that anyone with this laptop can use, so the repository is written to be public.
 
-It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot; the device tree, firmware hookup and sensors are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
+It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot; the device tree, firmware hookup, sensors and the kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
 
 ## Documentation
 
 Read the relevant file before working in its area, and update it when a finding changes.
 
 - `docs/platform-settings.md`: what `modules/platform.nix` took from x1e-nixos-config, what it left out, how each setting was checked, and how to test a change.
-- `docs/sensors.md`: accelerometers, tablet mode and rotation. A working but unpackaged recipe, the embedded controller findings, and the ways the investigation froze the machine.
+- `docs/sensors.md`: accelerometers, tablet mode and rotation. A working but unpackaged recipe, the embedded controller findings, the ways the investigation froze the machine, and the Surface Pro 11 project's packaging lessons.
+- `docs/lid-switch.md`: why closing the lid is not detected, and the untested one-line kernel fix.
+- `docs/display.md`: the internal panel, the kernel fixes made for brightness and colour depth, and the upstream HDR work that overlaps them.
+
+## Reference repositories
+
+Other projects this one draws on. Check them before reinventing something, and prefer their findings over guesses, but verify on this machine before relying on them: most target related hardware, not the 83GH.
+
+| Repository | What it is | Use it for |
+|---|---|---|
+| [kuruczgy/x1e-nixos-config](https://github.com/kuruczgy/x1e-nixos-config) | NixOS for X1E80100 laptops (Yoga Slim 7x, ThinkPad T14s) | origin of `modules/platform.nix` (`docs/platform-settings.md`); its ISO builder, when this repo needs an installer; a possible eventual home for an 83GH device entry |
+| [jglathe/linux_ms_dev_kit](https://github.com/jglathe/linux_ms_dev_kit) | Jens Glathe's kernel tree for Snapdragon X laptops | the 83GH device tree (`x1p42100-lenovo-ideapad-5-2in1.dts`, not in mainline yet); discussion 37 for the 83GH's status, from its maintainer, who owns one |
+| [FadyAckad/fedora-linux-surface-pro-11](https://github.com/FadyAckad/fedora-linux-surface-pro-11) | Fedora on the Surface Pro 11 (X1E80100), thoroughly documented | the sensor stack, working, with packaging and failure modes (`docs/sensors.md`, `docs/tablet-mode.md`); display, 10-bit colour and HDR (`docs/display.md`); its kernel patch list. The most useful reference for anything on the ADSP |
+| [FadyAckad/hexagonrpc](https://github.com/FadyAckad/hexagonrpc), branch `sp11-sensors` | fork of the DSP file server with registry write support | the only file server that works with this firmware; pin by commit (`40e5041` was tested) |
+| [mich-de/ubuntu-ideapad-slim5x-83hl](https://github.com/mich-de/ubuntu-ideapad-slim5x-83hl) | Ubuntu on the IdeaPad Slim 5x (83HL), the clamshell sibling | ACPI analysis, embedded controller and sensor findings for the closest related model; note its embedded controller differs from the 83GH's |
+| [Tokor0/x1p42100-nixos](https://github.com/Tokor0/x1p42100-nixos) | NixOS for the 83HL | a NixOS reference on the same chip, including an audio topology workaround; not yet reviewed for this repository |
+| [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc) | upstream DSP file server | issues 19 and 29 (read-only registry crashes the ADSP), pull request 21; where registry write support should eventually land |
+| [DylanVanAssche/libssc](https://codeberg.org/DylanVanAssche/libssc) (Codeberg) | client library for Qualcomm's sensor core | reading sensors; `docs/sensors/libssc-probe.patch` applies to it |
+| [hadess/iio-sensor-proxy](https://gitlab.freedesktop.org/hadess/iio-sensor-proxy) | the sensor service GNOME and KDE read | its SSC drivers (`-Dssc-support`) for rotation and light |
 
 ## Commands
 

@@ -162,6 +162,19 @@ The ACPI tables also describe a "laptop or slate indicator" on a GPIO (pin 95). 
 
 It also prints every event for the chosen sensor as `RAW ... msg_id=... <hex>`. Run with `-v` to see the attributes (name, vendor, stream type). Build it by overriding `src` on nixpkgs' `libssc` with the patched tree and `doCheck = false`.
 
+## Lessons from the Surface Pro 11 packaging
+
+That project runs this stack daily on a related SoC. **Read**, from its `docs/sensors.md`. Worth reusing when this is packaged:
+
+- **Start from udev, not from a boot target.** `/dev/fastrpc-adsp` only appears once the ADSP has booted, 16 to 25 s into boot there. A udev rule on that node starts the file server through `SYSTEMD_WANTS`, and the attach follows about 0.6 s later. The same rule sets `IIO_SENSOR_PROXY_TYPE` to add `ssc-accel`, and the accelerometer mount matrix.
+- **A guard before every attach.** An `ExecCondition` helper refuses to start the file server once `crash detected in adsp` is in the boot's kernel log, and after 12 attaches in one boot. It has to be an `ExecCondition`: an `ExecStartPre` failure is retried until the start limit, and `RestartPreventExitStatus` covers only the main process.
+- **Suspend.** The stock unit stops on suspend and nothing restarts it, so a second unit restarts it after wake and resets its start limit; re-attaches after a wake are counted apart from boot attaches. The DSP makes no file requests on a re-attach.
+- **A writable copy of the registry** under `/var/lib`, made with modification times kept. Rebuilding it only takes effect at the next boot, because the DSP reads its registry once per ADSP boot.
+- **Access without root**: a `fastrpc` system group and a udev rule giving it mode 0660 on the FastRPC nodes.
+- **libssc** needed three patches (block in the synchronous wait instead of spinning, keep each request's report handler in its own context, reset the handler on open and close) after the sensor proxy spun at a full core and crashed when KDE claimed and released sensors quickly.
+- **iio-sensor-proxy** needed a patch to stop all sensor streams on logind's `PrepareForSleep` and restart them on wake, holding a sleep inhibitor lock meanwhile. Without it an open stream raised an interrupt about once a second and ended every deep sleep. Never restart the proxy around a sleep: that is when the CDSP asserted.
+- **Late sensors.** The compass appears a few seconds after the physical sensors, after the proxy has already probed. They send a synthetic udev `add` event for the FastRPC node until the proxy reports it, instead of restarting the proxy.
+
 ## Where to go next
 
 In rough order of value:
