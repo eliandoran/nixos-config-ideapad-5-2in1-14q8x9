@@ -61,8 +61,8 @@ NVMe Sensor 1 sat at 91 to 92 °C over several reads, above the drive's Composit
 - No LMh or DCVS (hardware limit) interrupts appear in `/proc/interrupts`. **Measured.** Upstream has no LMh driver for this SoC family. The CPU throttles itself in firmware, which is why upstream removed the CPU passive trips (commit 06eadce93697, 2025: they were "redundant anyway because the CPU is throttled automatically"). The scmi cpufreq driver takes the firmware's limit-change notifications and applies them as a frequency cap (commit 34059ed0f30f, in 6.14). **Read.** Neither has been seen acting on this machine.
 - Two policies with 12 frequencies each, governor `schedutil`. **Measured.**
   - `policy0` (CPUs 0 to 3): 710.4 MHz to 3244.8 MHz.
-  - `policy4` (CPUs 4 to 7): 710.4 MHz to 3417.6 MHz. 3417.6 MHz is listed in `scaling_boost_frequencies`.
-- The global `cpufreq/boost` and both policies' `boost` read 0. `policy4`'s `scaling_max_freq` still reads 3417.6 MHz, and it was seen running at that frequency. **Measured.** How the two fit together has not been looked into.
+  - `policy4` (CPUs 4 to 7): 710.4 MHz to 3244.8 MHz, plus a single-core boost step at 3417.6 MHz (`scaling_boost_frequencies`).
+- Boost is off after boot. How to turn it on, what it gains, and why `scaling_cur_freq` reports 3417.6 MHz on CPUs 4 to 7 even when they run at 3244.8 MHz are in `docs/cpu.md`.
 - The cooling devices `cpufreq-cpu0` (11 states) and `cpufreq-cpu4` (12 states) exist, at state 0, with no zone bound to them. **Measured.**
 
 ## Fan
