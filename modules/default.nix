@@ -4,5 +4,6 @@
   imports = [
     ./platform.nix
     ./firmware.nix
+    ./audio.nix
   ];
 }

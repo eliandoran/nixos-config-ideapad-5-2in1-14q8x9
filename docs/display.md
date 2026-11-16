@@ -40,7 +40,7 @@ A third change exists as a draft: dither the display pipeline's output to 8 bits
 
 ## External displays
 
-HDMI works with a large external monitor (owner's report, 2026-11-16). The resolution and refresh rate reached were not recorded. HDMI goes through a Parade PS185HDM DisplayPort-to-HDMI bridge, and the display driver only binds once that bridge's chain is present, which is why `simple_bridge` and `display_connector` must be in the initrd.
+HDMI works with a large external monitor (owner's report, 2026-11-16). The resolution and refresh rate reached were not recorded. HDMI goes through a Parade PS185HDM DisplayPort-to-HDMI bridge, and the display driver only binds once that bridge's chain is present, which is why `simple_bridge` and `display_connector` must be in the initrd. HDMI audio works too (`docs/audio.md`).
 
 ## What the Surface Pro 11 project found
 

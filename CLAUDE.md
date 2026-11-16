@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 A NixOS flake for one machine: the Lenovo IdeaPad 5 2-in-1 14Q8X9 (machine type 83GH), a Snapdragon X Plus (X1P42100, aarch64) convertible. The goal is a configuration that anyone with this laptop can use, so the repository is written to be public.
 
-It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot and an optional hookup for the Lenovo firmware the owner extracts from Windows (`nix run .#extract-firmware`); the device tree, sensors and the kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
+It is at an early stage. `nixosModules.default` (`modules/`) holds the platform settings needed to boot, the audio topology the sound card needs, and an optional hookup for the Lenovo firmware the owner extracts from Windows (`nix run .#extract-firmware`); the device tree, sensors and the kernel fixes are not here yet. Keep this file in step with the repository: describe what is there, not what is planned.
 
 ## Documentation
 
@@ -17,6 +17,7 @@ Read the relevant file before working in its area, and update it when a finding 
 - `docs/sensors.md`: accelerometers, tablet mode and rotation. A working but unpackaged recipe, the embedded controller findings, the ways the investigation froze the machine, and the Surface Pro 11 project's packaging lessons.
 - `docs/lid-switch.md`: why closing the lid is not detected, and the untested one-line kernel fix.
 - `docs/display.md`: the internal panel, the kernel fixes made for brightness and colour depth, and the upstream HDR work that overlaps them.
+- `docs/audio.md`: the sound card: the device tree links, why it borrows the ThinkPad T14s topology (`modules/audio.nix`), the alsa-ucm-conf version it needs, and how HDMI audio was tested.
 
 ## Reference repositories
 
