@@ -22,6 +22,10 @@ Consequence: mutter, which needs both BT.2020 colorimetry and PQ from the EDID, 
 
 They cost a local kernel build, so they come here behind `hardware.ideapad-83gh.kernel.fixes`, the one switch for all kernel changes. The brightness fix is in this repository; the others were written for, and applied in, a private configuration, and are not here yet.
 
+### The panel turns blue (not a kernel fix)
+
+The display controller hangs on the internal panel, which turns solid blue, with `hw recovery is not complete for ctl:1` and repeated vblank and frame done timeouts in the kernel log. It came from loading the video decoder driver `qcom_iris`, on the stock kernel as well, and stopped once it was blacklisted again; a suspend and resume brings the panel back. The measurements, and the likely mechanism, are in `docs/video.md`.
+
 ### Brightness range
 
 What the panel advertises, from its eDP DPCD (registers 0x700 to 0x72F, read over `/dev/drm_dp_aux2`). **Measured.**

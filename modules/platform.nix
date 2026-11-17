@@ -74,9 +74,17 @@
   systemd.tpm2.enable = false;
   boot.initrd.systemd.tpm2.enable = false;
 
-  # The Iris video decoder (qcom_iris) is not blacklisted, unlike in
-  # x1e-nixos-config, which reports crashes with it on the X1E80100 laptops:
-  # on the 83GH (X1P42100, which the stock driver matches by its own
-  # compatible) it decoded every codec it offers bit-exactly, across two
-  # suspends, without a kernel message (docs/video.md).
+  # The Iris video decoder driver. Decoding with it works (docs/video.md), but
+  # with it loaded the display controller hangs on the internal panel at a
+  # random time, usually within a few minutes of boot, even with no decoding:
+  # "hw recovery is not complete for ctl:1", then vblank and frame done
+  # timeouts on intf5, and the panel shows the underrun colour (blue) until a
+  # suspend and resume. Measured on 2026-11-16 and 17: 12 of 15 boots with it
+  # loaded hung, stock kernel included; none of 8 boots with it blacklisted
+  # did. Unloading it after boot does not help. Probably not a fault of the
+  # decoder: its binding lets the interconnect, clock and power-domain
+  # providers drop their boot-time maximum votes, which may leave the display
+  # controller short (inferred; docs/video.md). x1e-nixos-config blacklists it
+  # too, for crashes on the X1E laptops.
+  boot.blacklistedKernelModules = [ "qcom_iris" ];
 }

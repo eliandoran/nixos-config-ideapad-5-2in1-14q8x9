@@ -20,6 +20,7 @@ It has been evaluated, not booted on its own. It is imported by a private system
 | `pd_ignore_unused`, `clk_ignore_unused` | keep firmware-enabled power domains and clocks on | carried over; booting without them was not tried |
 | `boot.initrd.includeDefaultModules = false` | only the listed modules go into the initrd | carried over; upstream needed it for its own kernel build, the stock kernel may not |
 | 15 initrd modules (below) | disk, keyboard, panel and USB in stage 1 | each is loaded on the running machine (`lsmod`) or built into the stock kernel |
+| `qcom_iris` blacklisted | upstream for kernel crashes on the X1E80100; here because with it loaded the display controller hangs on the internal panel | measured: 12 of 15 boots with it loaded hung, none of 8 without it (`docs/video.md`) |
 | `systemd.tpm2.enable = false`, also in the initrd | upstream saw a 90 s boot stall waiting for a TPM that has no driver | carried over; the stall was not reproduced here, but the kernel logs "No TPM chip found" |
 
 Initrd modules, by purpose:
@@ -42,7 +43,6 @@ Initrd modules, by purpose:
 | `module_blacklist=algif_aead,esp4,esp6,rxrpc` | a security mitigation for two local privilege escalations, not hardware support; see "Open points" |
 | EL2/KVM module, custom kernel package, package overlay | optional features and upstream's own kernel build; not needed with the stock kernel |
 | TPM, initrd and firmware settings for the T14s | other model |
-| `qcom_iris` blacklisted | upstream saw kernel crashes from the video decoder driver on the X1E80100; on the 83GH (whose `qcom,x1p42100-iris` the stock driver matches) it decoded every codec bit-exactly, under load and across two suspends, without a kernel message (`docs/video.md`) |
 
 `console=tty1` is the least certain omission. If boot messages stop appearing on the screen once upstream's module is gone, restore it first.
 
