@@ -13,6 +13,14 @@
 # uinput switch: on in tablet, stand and tent, off in laptop and flat. Measured
 # on the 83GH; the readings' quirks are handled and tested in pkgs/posture.
 #
+# libinput ignores the keyboard while the switch is on, but only for a keyboard
+# it knows to be built in, and only a quirk tells it so. Its ITE quirk covers
+# ITE keyboards on USB; this one (048D:8987) is on I2C, so without the quirk
+# below the keyboard kept typing in tablet mode (measured). The quirk was
+# checked with `libinput quirks list`: it matches the keyboard and nothing
+# else. The touchpad needs none: libinput pairs any touchpad not tagged
+# external (read from libinput 1.31's source).
+#
 # It needs the sensor core configured, so it runs with the sensor file server
 # (modules/sensors.nix) and refuses to start after an ADSP crash in the same
 # boot, like the file server: talking to the ADSP can crash it.
@@ -64,6 +72,16 @@ in
     ];
 
     hardware.uinput.enable = true;
+
+    environment.etc."libinput/local-overrides.quirks".text = ''
+      [Lenovo IdeaPad 5 2-in-1 14Q8X9 (83GH) keyboard]
+      MatchUdevType=keyboard
+      MatchBus=i2c
+      MatchVendor=0x048D
+      MatchProduct=0x8987
+      MatchDMIModalias=dmi:*svnLENOVO:*pn83GH:*
+      AttrKeyboardIntegration=internal
+    '';
 
     systemd.services.ideapad-83gh-posture = {
       description = "Tablet mode from the hinge sensor";

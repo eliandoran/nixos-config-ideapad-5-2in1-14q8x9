@@ -217,9 +217,19 @@ Tested on 2026-11-18, **measured**:
 - GNOME rotated the screen and offered the on-screen keyboard (reported by the person testing). The keyboard did not appear every time; in VS Code it did not come up.
 - There was no ADSP crash.
 
+The keyboard kept typing in tablet mode. **Measured.** The cause:
+
+- libinput only suspends a keyboard while a tablet-mode switch is on if it has tagged the keyboard internal, and only a quirk does that.
+- Its stock quirks cover PS/2 keyboards and, from ITE, USB ones. This keyboard is ITE `048D:8987` on I2C, so no quirk matches it.
+- **Read**, from libinput 1.31's source (`fallback_pair_tablet_mode`, `evdev_tag_keyboard`) and quirks. `libinput quirks list` showed no quirk on the keyboard.
+
+The module therefore adds one to `/etc/libinput/local-overrides.quirks`, matched by bus, vendor, product and this model's DMI name. Checked with `libinput quirks list --data-dir`: it tags the keyboard internal and touches nothing else. With it, the keyboard is ignored in tablet mode (reported by the person testing, 2026-11-18).
+
+The touchpad should need nothing, since libinput pairs any touchpad not tagged external. That is **inferred** from the source, not tested.
+
 Not tested:
 
-- whether libinput disables the keyboard and touchpad while the switch is on, which it does for internal devices paired with a tablet-mode switch;
+- whether the touchpad is ignored in tablet mode;
 - suspend;
 - what the subscription costs in power (the DSP has to sample both accelerometers for it);
 - what the sensor reports while the hinge axis is vertical.
@@ -282,7 +292,7 @@ That project runs this stack daily on a related SoC. **Read**, from its `docs/se
 In rough order of value:
 
 1. **Suspend.** The module leaves the file server and the tablet-mode daemon running across sleep, where nixpkgs' stock unit stops the file server before suspend. The daemon asks for no-wake-up delivery, so hinge readings should not wake the laptop; untested. On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
-2. **Tablet mode, the rest.** Check that libinput disables the keyboard and touchpad while the switch is on, measure the power the hinge subscription costs, and see what happens with the hinge axis vertical.
+2. **Tablet mode, the rest.** Check that the touchpad is ignored while the switch is on. Measure the power the hinge subscription costs, and see what happens with the hinge axis vertical.
 3. **Check two clients on one accelerometer**, if a daemon and `iio-sensor-proxy` are both to read the display IMU.
 4. **Report the kernel oops** on ADSP restart, with the trace. It makes every ADSP fault a freeze.
 5. **Find what drives GPIO 95 on Windows.** The hinge sensor running on Linux does not move it, so either the Windows driver sends something more, or the DSP's `sns_angle` algorithm (the one with the GPIO pins, not advertised as a sensor) has to be started separately. Only needed if tablet mode should reach the kernel without a daemon.
