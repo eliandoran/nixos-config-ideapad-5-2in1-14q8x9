@@ -1,6 +1,6 @@
 # Sensors, tablet mode and screen rotation
 
-State of the investigation on 2026-11-16, written so that someone new can continue it. Nothing described here is packaged in this repository yet: the working setup was run by hand from a scratch directory.
+Written so that someone new can continue the work. The accelerometers are packaged as `hardware.ideapad-83gh.sensors` (`modules/sensors.nix`, with `tools/extract-sensors.sh`), tested on 2026-11-17. Tablet mode and everything else here is still investigation, last run on 2026-11-16.
 
 Machine: 83GH, BIOS Q1CN30WW, stock kernel 7.3.4, device tree from jglathe/linux_ms_dev_kit, Lenovo ADSP firmware loaded.
 
@@ -9,10 +9,11 @@ Each claim is marked **measured** (observed on the machine), **read** (taken fro
 ## Summary
 
 - Both accelerometers work under Linux. They are two Bosch BMI3x0 IMUs, one in the display and one in the keyboard half, and they hang off the ADSP's sensor core, not off a bus Linux can see. **Measured.**
-- Getting them needs a file server for the DSP with write support. The stock `hexagonrpcd` 0.4.0 crashes the ADSP, and an ADSP crash freezes this machine. **Measured, twice.**
+- Getting them needs a file server for the DSP with write support. The stock `hexagonrpcd` 0.4.0 crashes the ADSP, and an ADSP crash freezes this machine. **Measured, twice.** nixpkgs' 0.5.0 still has no write path. **Read**, from its source.
+- Packaged: the file server starts at boot, and `iio-sensor-proxy` reports the display's orientation correctly in all four directions. **Measured**, over two boots.
 - Lenovo's own hinge-angle sensor on the DSP is visible but refuses to start, so the firmware's laptop/tent/stand/tablet reporting stays dormant. **Measured.**
 - The embedded controller exposes one bit that follows tablet mode and needs none of the above. **Measured.**
-- Not done: packaging, `iio-sensor-proxy` integration, a `SW_TABLET_MODE` switch, the gyroscopes, any light or proximity sensor.
+- Not done: a `SW_TABLET_MODE` switch, suspend with the sensors on, the gyroscopes, any light or proximity sensor.
 
 ## Safety: read this first
 
@@ -20,7 +21,7 @@ Two of the three attempts on 2026-11-16 took the machine down.
 
 - Writing `stop` to the ADSP's remoteproc `state` reset the SoC at once, with nothing logged. The Surface Pro 11 project documents the same. Never do it.
 - An ADSP firmware crash is followed by the kernel restarting the ADSP, and on this kernel that restart hit a NULL pointer dereference in `clk_q6dsp_prepare` (`snd_q6dsp_common`, reached from the audio clock driver's probe) five seconds later. The desktop froze. This is a kernel bug independent of sensors, and it is unreported.
-- Before any run, the remoteproc `recovery` attribute of the ADSP was set to `disabled`, on the theory that a crash would then leave the ADSP down (no battery status until reboot) without reaching the restart path. No crash happened afterwards, so this safety net is **untested**.
+- Before any attach, the remoteproc `recovery` attribute of the ADSP is set to `disabled` (by hand during the investigation, by the module's guard now), on the theory that a crash would then leave the ADSP down (no battery status or audio until reboot) without reaching the restart path. No crash has happened since, so this safety net is **untested**.
 - Do not attach to the sensor domain again in a boot where the kernel log already has `crash detected in adsp`.
 - The Surface Pro 11 notes report the CDSP asserting around sensor streams starting and stopping. That was not seen here in about fifteen short streams, and whether a CDSP restart is safe on this kernel is unknown.
 
@@ -32,7 +33,35 @@ Warn whoever is at the keyboard, and have them save their work, before anything 
 - On Windows the client is Qualcomm's sensor driver, bound to two ACPI stubs ("Sensor Platform Device - Display" and "- Keyboard"). **Read.**
 - The sibling clamshell, the IdeaPad Slim 5x (83HL), has no sensors at all according to its owner's analysis, which also notes that Lenovo's specification lists an accelerometer only for the 2-in-1. **Read**, from mich-de/ubuntu-ideapad-slim5x-83hl.
 
-## The working recipe
+## Setting it up
+
+1. Mount the Windows partition (GNOME Files unlocks BitLocker with the recovery key and mounts it under `/run/media/$USER/`), then build the served tree. It reads only the Windows partition and writes only the destination, which must be empty or not exist:
+
+   ```sh
+   sudo nix run .#extract-sensors -- /run/media/$USER/Windows /var/lib/ideapad-83gh/sensors
+   ```
+
+2. Turn the module on and reboot. Save your work first: the first attach happens during boot.
+
+   ```nix
+   hardware.ideapad-83gh.sensors.enable = true;
+   ```
+
+3. Check: `systemctl status ideapad-83gh-sensors` shows it running, with only the three refusals listed under step 3 below in its log, and `monitor-sensor --accel` (from `iio-sensor-proxy`) prints an orientation.
+
+What the module does:
+
+- Builds FadyAckad's hexagonrpc fork at `40e5041` (step 3 below), and runs it as an unprivileged `hexagonrpcd` user in the `fastrpc` group, which a udev rule gives access to `/dev/fastrpc-adsp`.
+- Starts it from that same udev rule, through `SYSTEMD_WANTS`, when the node appears. The node only appears once the ADSP has booted.
+- Runs a guard as `ExecCondition` before every start: no attach once `crash detected in adsp` is in the boot's kernel log, none after 12 attaches in a boot, and ADSP recovery disabled first (see the safety section).
+- Skips the service when `/var/lib/ideapad-83gh/sensors` has no registry, so the system builds and boots without the files.
+- Adds `ssc-accel` to `IIO_SENSOR_PROXY_TYPE` on the FastRPC node (the proxy's own rule enables only light and compass there), sets the mount matrix, and turns on `hardware.sensor.iio`.
+
+The tree lives in `/var/lib`, not the Nix store. The DSP writes to the registry, and the store sets every modification time to 1, which would make the DSP discard the registry (step 2 below). Running the extraction again needs an empty destination, and the DSP only rereads its files at the next boot.
+
+On the first test, the script's output was byte-identical to the tree that worked by hand, with the same modification times, apart from four registry files the DSP had rewritten during that earlier attach. **Measured.**
+
+## How it works
 
 ### 1. Kernel side
 
@@ -40,7 +69,7 @@ Nothing to change. Already present on the stock kernel: `/dev/fastrpc-adsp`, QRT
 
 ### 2. Files the DSP asks for
 
-They come from the owner's Windows installation and must never be committed here. Two sources, both on the Windows system partition (BitLocker-encrypted on this unit; it was unlocked read-only with `cryptsetup --type bitlk --readonly` and mounted with `ntfs3`):
+They come from the owner's Windows installation and must never be committed here. `tools/extract-sensors.sh` collects them. Two sources, both on the Windows system partition (BitLocker-encrypted on this unit; it was unlocked read-only with `cryptsetup --type bitlk --readonly` and mounted with `ntfs3`):
 
 | Source on Windows | Content |
 |---|---|
@@ -60,23 +89,25 @@ sensors/persist/registry/       the registry entries; must be writable
 socinfo/                        the six platform identity files
 ```
 
-Three details decide whether it works. All three were **measured** here and match the Surface Pro 11 notes:
+Three details decide whether it works. All three were **measured** here, match the Surface Pro 11 notes, and are handled by the script:
 
 - **Line endings.** Every text file in the package is CRLF. `sns_reg.conf`, `json.lst` and the `socinfo` files must be converted to LF, or the DSP asks for a registry path ending in a carriage return and finds nothing. The JSONs and registry entries can stay as they are.
 - **Modification times.** Copy with times preserved (`cp -p`), and restore the time after stripping CRs. The registry records a timestamp per configuration file, and the DSP discards and rebuilds the whole registry when they differ. On this unit the recorded stamps equalled the package files' mtimes exactly.
 - **The platform identity files are served as Windows ships them**, even though they describe Qualcomm's reference board (`hw_platform` is `CRD`, `soc_id` is not this chip's). The JSONs are matched against those values.
 
+The package also carries three camera tuning files (`.pb`). Windows maps them to `/vendor/lib64/camera`, the sensor core never asks for them, and the script leaves them out. **Read**, from the package's INF, and **measured**: no request for them in the file server's log.
+
 ### 3. A file server that can write
 
 The DSP writes to its registry at every attach. Stock `hexagonrpcd` refuses writes, and this firmware treats that as fatal: the kernel logs `PDM: service 'sensor_process' crash` with an assertion in `sns_registry_sensor.c`, and the whole ADSP goes down. The same failure is reported upstream as linux-msm/hexagonrpc issue 29, on the 83HL.
 
-What worked: the `sp11-sensors` branch of FadyAckad/hexagonrpc at commit `40e5041` (upstream `598b591` plus five commits). It adds real writes confined to the registry tree, serves the registry's parent directory, and answers unsupported requests instead of exiting. It is not merged upstream. It builds by overriding `src` on nixpkgs' `hexagonrpc` package, with `-Dhexagonrpcd_verbose=true` to log every request.
+What worked: the `sp11-sensors` branch of FadyAckad/hexagonrpc at commit `40e5041` (upstream `598b591` plus five commits). It adds real writes confined to the registry tree, serves the registry's parent directory, and answers unsupported requests instead of exiting. It is not merged upstream. The module builds it by overriding `src` on nixpkgs' `hexagonrpc` package. Adding `-Dhexagonrpcd_verbose=true` logs every request, which helps when debugging but floods the journal.
 
 ```
 hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R <dir>
 ```
 
-It only attaches to the existing sensor domain. On a healthy attach the log shows a burst of reads, then writes, then three renames of a temporary file into the registry. Refusals of `oemconfig.so`, `sns_tppe.so` and one Windows test path are normal. The server needs root, or a udev rule granting access to `/dev/fastrpc-adsp`.
+It only attaches to the existing sensor domain. On a healthy attach the log shows a burst of reads, then writes, then three renames of a temporary file into the registry. Refusals of `oemconfig.so`, `sns_tppe.so` and one Windows test path are normal. The server needs access to `/dev/fastrpc-adsp`, which the module grants through the `fastrpc` group.
 
 The DSP reads its configuration once per ADSP boot. A failed first attempt cannot be retried without a reboot.
 
@@ -88,14 +119,25 @@ The DSP reads its configuration once per ADSP boot. A failed first attempt canno
 ssccli --sensor accelerometer
 ```
 
-nixpkgs' libssc 0.2.2 was enough for this. Results, laptop open on a desk, **measured**:
+nixpkgs' libssc was enough for this (0.2.2 on 2026-11-16, 0.4.4 on 2026-11-17). Results, laptop open on a desk, **measured**:
 
 | Sensor | Reading (m/s²) | Meaning |
 |---|---|---|
 | default accelerometer | X≈1.1, Y≈9.2, Z≈3.3 | the display, upright and leaning back about 20° |
 | the other accelerometer | X≈-0.8, Y≈-0.2, Z≈-10.1 | the keyboard half, lying flat |
 
-Both magnitudes are within a few percent of gravity. The display's sign convention matches the Surface Pro 11's (Y positive when upright), for which that project sets `ACCEL_MOUNT_MATRIX="-1,0,0;0,-1,0;0,0,1"` for `iio-sensor-proxy`. The same matrix probably applies here; it was not tested.
+Both magnitudes are within a few percent of gravity. With the module, the display upright and leaning back less, it read X≈0.1, Y≈9.7, Z≈1.4.
+
+The display's sign convention matches the Surface Pro 11's (Y positive when upright), and that project's `ACCEL_MOUNT_MATRIX="-1,0,0;0,-1,0;0,0,1"` is right here too. With it, `monitor-sensor --accel` reported, **measured**:
+
+| Position | Orientation reported |
+|---|---|
+| upright | `normal` |
+| left edge down | `right-up` |
+| right edge down | `left-up` |
+| upside down (tent) | `bottom-up` |
+
+`iio-sensor-proxy` found the accelerometer on its own probe at boot, in both boots tested, so the re-probe the Surface Pro 11 needs for late sensors was not needed here. Both libssc and the proxy warn that the firmware's mount matrix is all zero; the one from udev replaces it.
 
 ## What the sensor core advertises
 
@@ -164,7 +206,7 @@ It also prints every event for the chosen sensor as `RAW ... msg_id=... <hex>`. 
 
 ## Lessons from the Surface Pro 11 packaging
 
-That project runs this stack daily on a related SoC. **Read**, from its `docs/sensors.md`. Worth reusing when this is packaged:
+That project runs this stack daily on a related SoC. **Read**, from its `docs/sensors.md`. The module takes the udev start, the guard, the copy under `/var/lib` and the `fastrpc` group from it. The rest is not used yet:
 
 - **Start from udev, not from a boot target.** `/dev/fastrpc-adsp` only appears once the ADSP has booted, 16 to 25 s into boot there. A udev rule on that node starts the file server through `SYSTEMD_WANTS`, and the attach follows about 0.6 s later. The same rule sets `IIO_SENSOR_PROXY_TYPE` to add `ssc-accel`, and the accelerometer mount matrix.
 - **A guard before every attach.** An `ExecCondition` helper refuses to start the file server once `crash detected in adsp` is in the boot's kernel log, and after 12 attaches in one boot. It has to be an `ExecCondition`: an `ExecStartPre` failure is retried until the start limit, and `RestartPreventExitStatus` covers only the main process.
@@ -179,14 +221,11 @@ That project runs this stack daily on a related SoC. **Read**, from its `docs/se
 
 In rough order of value:
 
-1. **Package the file server.** The fork pinned by commit, and a service started by a udev rule when `/dev/fastrpc-adsp` appears. It must refuse to attach after an ADSP crash in the same boot. The served tree lives under `/var/lib`, because the registry is written to and is per unit.
-2. **An extraction script** that builds that tree from a mounted Windows partition, with the three details from step 2. The files stay out of this repository.
-3. **Rotation.** `iio-sensor-proxy` 3.9 has SSC drivers behind a build option, which nixpkgs enables. Needed: the udev properties that turn on `ssc-accel` for the FastRPC node, and the mount matrix, to be confirmed by rotating the machine.
-4. **Tablet mode.** Start with the embedded controller's bit, since it is proven and adds no sensor stream. Add the computed angle later if tent and stand are wanted.
-5. **Check two clients on one accelerometer**, if a daemon and `iio-sensor-proxy` are both to read the display IMU.
-6. **Suspend.** On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
-7. **Report the kernel oops** on ADSP restart, with the trace. It makes every ADSP fault a freeze.
-8. **Find out what is behind `hinge_angle`**, if the firmware's own posture reporting is wanted. The Windows sensor driver is the place to look.
+1. **Suspend.** The module leaves the file server running across sleep, where nixpkgs' stock unit stops it before suspend. On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
+2. **Tablet mode.** Start with the embedded controller's bit, since it is proven and adds no sensor stream. Add the computed angle later if tent and stand are wanted. Without a tablet-mode switch GNOME does not offer auto-rotation on this machine.
+3. **Check two clients on one accelerometer**, if a daemon and `iio-sensor-proxy` are both to read the display IMU.
+4. **Report the kernel oops** on ADSP restart, with the trace. It makes every ADSP fault a freeze.
+5. **Find out what is behind `hinge_angle`**, if the firmware's own posture reporting is wanted. The Windows sensor driver is the place to look.
 
 ## Sources
 

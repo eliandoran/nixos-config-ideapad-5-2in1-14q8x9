@@ -36,6 +36,18 @@
           text = builtins.readFile ./tools/extract-firmware.sh;
         };
 
+        # Builds the directory the ADSP's sensor core reads, from a Windows
+        # install, for hardware.ideapad-83gh.sensors. See docs/sensors.md.
+        extract-sensors = pkgs.writeShellApplication {
+          name = "extract-sensors";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.findutils
+            pkgs.gnused
+          ];
+          text = builtins.readFile ./tools/extract-sensors.sh;
+        };
+
         # The DTBs the default configuration boots with: the stock kernel's,
         # plus the 83GH's from modules/device-tree.nix, without overlays. The
         # quickest check of a change to the device tree build.

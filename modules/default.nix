@@ -8,6 +8,7 @@
     ./kernel-fixes
     ./firmware.nix
     ./audio.nix
+    ./sensors.nix
     ./kernel-trim.nix
   ];
 }
