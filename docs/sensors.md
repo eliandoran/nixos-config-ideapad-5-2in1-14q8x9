@@ -11,9 +11,10 @@ Each claim is marked **measured** (observed on the machine), **read** (taken fro
 - Both accelerometers work under Linux. They are two Bosch BMI3x0 IMUs, one in the display and one in the keyboard half, and they hang off the ADSP's sensor core, not off a bus Linux can see. **Measured.**
 - Getting them needs a file server for the DSP with write support. The stock `hexagonrpcd` 0.4.0 crashes the ADSP, and an ADSP crash freezes this machine. **Measured, twice.** nixpkgs' 0.5.0 still has no write path. **Read**, from its source.
 - Packaged: the file server starts at boot, and `iio-sensor-proxy` reports the display's orientation correctly in all four directions. **Measured**, over two boots.
-- Lenovo's own hinge-angle sensor on the DSP is visible but refuses to start, so the firmware's laptop/tent/stand/tablet reporting stays dormant. **Measured.**
+- Lenovo's hinge-angle sensor on the DSP works once it gets its own request (message 512 with the two rigid bodies). It reports the hinge angle and the posture (laptop, flat, tablet, stand, tent) as on-change events. Its GPIO outputs still do not reach the embedded controller or the slate pin. **Measured.**
 - The embedded controller exposes one bit that follows tablet mode and needs none of the above. **Measured.**
-- Not done: a `SW_TABLET_MODE` switch, suspend with the sensors on, the gyroscopes, any light or proximity sensor.
+- Packaged: tablet mode, from the hinge sensor, through a daemon (`pkgs/posture`, `modules/tablet-mode.nix`) that presents a `SW_TABLET_MODE` switch. GNOME rotates the screen and offers the on-screen keyboard with it. **Measured**, over one boot.
+- Not done: suspend with the sensors on, the gyroscopes, any light or proximity sensor.
 
 ## Safety: read this first
 
@@ -168,15 +169,71 @@ libssc asks for the default sensor of a type only, which is the display accelero
 ### What happens under Linux
 
 - With the sensor core running and both accelerometers streaming, the mode register stays at 1 and no event arrives while the screen is folded all the way round. **Measured.**
-- Subscribing to `hinge_angle` returns a standard error event (message id 130, error 2, "not supported") for both of libssc's requests: the on-change request (514) and the streaming request (513) with a sample rate. **Measured.** The sensor presumably needs a vendor-specific request that the Windows driver knows. Guessing message ids at this DSP is not worth the risk of a crash.
+- libssc's two standard requests get a standard error event (message id 130, error 2, "not supported"): the on-change request (514) and the streaming request (513) with a sample rate. **Measured.**
+- The sensor's own request works: message id 512 with the payload `sns_hinge_angle_config { rigid_body: [0, 1] }` (bytes `08 00 08 01`), found in the Windows driver (see below). Tested on 2026-11-17 with the probe's `SSC_PAYLOAD_HEX`, over about 2½ minutes of folding through every posture, with no ADSP crash. **Measured.**
 - The Surface Pro 11 project offers nothing here. It takes tablet mode from its keyboard cover's controller and never uses a hinge sensor.
 
-### Two ways to get tablet mode without it
+### How Windows uses it
 
-1. **The embedded controller's status bit.** Register `0xB6`, bit 1, reads 1 with the screen folded back and 0 otherwise (`0x1e` against `0x1c` on this unit, with bit 2 being AC power). **Measured** once in each direction, with the sensor core not running; worth repeating before relying on it. No event announces the change, so it has to be polled. Its origin is unknown; a Hall sensor at full fold would fit. **Inferred.**
-2. **Compute the angle** from the two gravity vectors about the hinge axis, with Lenovo's thresholds. This also distinguishes tent and stand. It cannot work while the hinge axis is vertical (the laptop held like an open book), where the bit above can serve as a fallback. Not implemented.
+Read from the Windows install on this unit, and not yet tried on Linux:
 
-Either way, the result has to reach the desktop as a `SW_TABLET_MODE` switch, for example from a small daemon through a `uinput` device. This matters for rotation too: with a touchscreen and an attached keyboard and touchpad, GNOME only offers auto-rotation when a tablet-mode switch says so. **Read**, from the Surface Pro 11 notes on mutter.
+- **The tablet-mode switch Windows sees is GPIO 95.** The DSDT declares it as device `CIND` (`_HID` `ID9001`, `_CID` `PNP0C60`), an interrupt on both edges of TLMM GPIO 95. Windows binds it to `msgpiowin32`, Microsoft's stock "GPIO Laptop or Slate Indicator" driver, which only reads the pin. So something else drives the pin. The Generic Buttons Device (`ACPI0011`) carries only power and volume, and the keyboard controller's HID descriptor (`048D:8987`) has no slate usage. **Read**, from the DSDT in the BIOS image, Windows' device registry, and the HID descriptor in sysfs.
+- **Lenovo ships no posture driver.** The two Lenovo ACPI devices (`IDEA200D`, `IDEA200E`) are its process management and Fn-key services. **Read**, from their INFs.
+- **Qualcomm's sensor driver (`qcSensors.dll`) knows the hinge sensor's own request.** It embeds the protobuf definition `sns_hinge_angle.proto`: one message, `sns_hinge_angle_config`, with a single field, `repeated int32 rigid_body = 1` (at most two entries), sent with **message id 512**, not 513 or 514. The INF gives the display device rigid body 0 and the keyboard device rigid body 1, so the request is probably `rigid_body: [0, 1]`. **Read**, from the descriptor in the DLL; the values are **inferred**.
+- **The driver handles `hinge_angle` apart from the sensors it registers with Windows.** `lid_angle` is not in the registry list Windows gets, yet device setup looks `hinge_angle` up by name, on the display device only. Whether it then sends the request above was not traced through the disassembly. **Read**, partly; the conclusion is **inferred**.
+
+The likely chain on Windows, **inferred**: the sensor driver starts `hinge_angle` with message 512; the DSP's algorithm sets its posture GPIOs; GPIO 95 (directly or through the embedded controller) tells Windows about tablet mode, and the three other pins give the controller its five modes.
+
+### What the sensor reports
+
+Each event is a standard sensor event (message id 1025) with two floats and a status. **Measured**, about 360 events while folding from laptop through every posture to full fold and back:
+
+- **The hinge angle in degrees**, 0 to 360, one event every 1 to 2 degrees of movement and none while the hinge is still.
+- **A posture code**, the same five values as the embedded controller's mode register: 1 laptop, 2 flat, 3 tablet, 4 stand, 5 tent. The changes followed Lenovo's thresholds: 1 below about 172°, 2 from 172° to 200°, 3 from about 351°. Between 200° and 350°, 4 and 5 both occurred, presumably told apart by which half faces down (**inferred**).
+- **The status**: 3 (high accuracy) on most events. About one event in seventeen had status 0, with angle and posture both 0. Those are to be ignored.
+- **A wrap at full fold**: just past 360° the angle reads 0 to 2° with posture 1 (laptop) for a moment, before going back to 359° and posture 3. A client has to debounce this, or it will flick out of tablet mode at full fold.
+
+While it ran, nothing outside the DSP moved: GPIO 95 stayed low, and the embedded controller's mode register stayed at 1. **Measured**, polled every 0.5 s. So the DSP's GPIO outputs still do not reach either. Status register `0xB6` bit 1 was set for about 5 s around the full fold, as before.
+
+So tablet mode, and the other four postures, can come from this sensor without polling on Linux, but not through the kernel: a client has to keep the sensor subscribed.
+
+## Tablet mode
+
+`modules/tablet-mode.nix` runs `ideapad-83gh-posture` (`pkgs/posture`). The option `hardware.ideapad-83gh.tabletMode.enable` is on whenever `sensors.enable` is.
+
+What the daemon does:
+
+- Finds the sensor core over QRTR through libqmi, as libssc does. libssc itself is not used: its public API cannot send a request payload. The few protobuf messages involved are encoded and decoded by hand (`src/proto.c`).
+- Looks up `hinge_angle`, retrying every 5 s for up to 2 minutes, since the sensor core only offers it once the file server has served its configuration. Then it subscribes with message 512 and rigid bodies `[0, 1]`, asking for no-wake-up delivery. On exit it unsubscribes (message 10).
+- Filters the readings (`src/posture.c`): it drops the unreliable ones, corrects the wrap at full fold, and holds a change of the tablet state for 500 ms before reporting it, which absorbs the flicker at the 200° threshold.
+- Presents the result on a uinput device, "IdeaPad 83GH tablet mode switch": on in tablet, stand and tent, off in laptop and flat.
+
+The service starts and stops with the sensor file server. Like the file server, it refuses to start after an ADSP crash in the same boot. It runs as a dynamic user in the `uinput` group, with QRTR and Unix sockets only.
+
+Tested on 2026-11-18, **measured**:
+
+- At boot it subscribed one second after the file server started, and its first reading set the switch.
+- Folding through every posture switched tablet mode at the expected points and nowhere else.
+- GNOME rotated the screen and offered the on-screen keyboard (reported by the person testing). The keyboard did not appear every time; in VS Code it did not come up.
+- There was no ADSP crash.
+
+Not tested:
+
+- whether libinput disables the keyboard and touchpad while the switch is on, which it does for internal devices paired with a tablet-mode switch;
+- suspend;
+- what the subscription costs in power (the DSP has to sample both accelerometers for it);
+- what the sensor reports while the hinge axis is vertical.
+
+The unit tests (`pkgs/posture/tests`) run in the package's build and so under `nix flake check`. They cover the encoding of every request (including the bytes that started the sensor), decoding of real events with their padding, malformed input, and the filter. One test replays a recorded fold of about 360 readings, which must give exactly the four switches made by hand, with no drop at full fold. Removing the wrap correction, the hold, or the filtering of unreliable readings each makes a test fail (checked).
+
+### Two other ways to get tablet mode
+
+Neither is used. They remain as fallbacks.
+
+1. **The embedded controller's status bit.** Register `0xB6`, bit 1, reads 1 with the screen folded back and 0 otherwise (`0x1e` against `0x1c` on this unit, with bit 2 being AC power). **Measured** once in each direction with the sensor core not running, and again with the hinge sensor running, when it was set only around the full fold. In one fold to tablet without the hinge sensor running it did not change, possibly because the fold did not go all the way round (**inferred**). Worth testing further before relying on it. No event announces the change, so it has to be polled. Its origin is unknown; a Hall sensor at full fold would fit. **Inferred.**
+2. **Compute the angle** from the two gravity vectors about the hinge axis, with Lenovo's thresholds. The hinge sensor above already does this on the DSP, so this is only worth doing if that sensor turns out too costly. It cannot work while the hinge axis is vertical (the laptop held like an open book), where the bit above can serve as a fallback. Not implemented.
+
+Whatever the source, the result has to reach the desktop as a `SW_TABLET_MODE` switch. This matters for rotation too. With a touchscreen and a touchpad, mutter is in "touch mode", which it needs to rotate the screen, only when a tablet-mode switch is on. **Read**, from mutter's source (`update_touch_mode` and `update_panel_orientation_managed`, GNOME 51).
 
 ## The embedded controller
 
@@ -201,6 +258,9 @@ The ACPI tables also describe a "laptop or slate indicator" on a GPIO (pin 95). 
 | `SSC_SUID_INDEX=<n>` | use the n-th one returned |
 | `SSC_FORCE_CONTINUOUS=<Hz>` | send the streaming request with this rate |
 | `SSC_MSG_ID=<n>` | send this message id as the on-change request |
+| `SSC_PAYLOAD_HEX=<hex>` | send these bytes as that request's payload (empty otherwise) |
+
+The hinge sensor, as tested: `SSC_DATA_TYPE=hinge_angle SSC_MSG_ID=512 SSC_PAYLOAD_HEX=08000801 ssccli --sensor accelerometer --timeout 150`. Without `--timeout` ssccli stops after 10 s. It warns that it cannot unpack the events as accelerometer readings, since they carry two values; the `RAW` lines hold them.
 
 It also prints every event for the chosen sensor as `RAW ... msg_id=... <hex>`. Run with `-v` to see the attributes (name, vendor, stream type). Build it by overriding `src` on nixpkgs' `libssc` with the patched tree and `doCheck = false`.
 
@@ -221,11 +281,11 @@ That project runs this stack daily on a related SoC. **Read**, from its `docs/se
 
 In rough order of value:
 
-1. **Suspend.** The module leaves the file server running across sleep, where nixpkgs' stock unit stops it before suspend. On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
-2. **Tablet mode.** Start with the embedded controller's bit, since it is proven and adds no sensor stream. Add the computed angle later if tent and stand are wanted. Without a tablet-mode switch GNOME does not offer auto-rotation on this machine.
+1. **Suspend.** The module leaves the file server and the tablet-mode daemon running across sleep, where nixpkgs' stock unit stops the file server before suspend. The daemon asks for no-wake-up delivery, so hinge readings should not wake the laptop; untested. On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
+2. **Tablet mode, the rest.** Check that libinput disables the keyboard and touchpad while the switch is on, measure the power the hinge subscription costs, and see what happens with the hinge axis vertical.
 3. **Check two clients on one accelerometer**, if a daemon and `iio-sensor-proxy` are both to read the display IMU.
 4. **Report the kernel oops** on ADSP restart, with the trace. It makes every ADSP fault a freeze.
-5. **Find out what is behind `hinge_angle`**, if the firmware's own posture reporting is wanted. The Windows sensor driver is the place to look.
+5. **Find what drives GPIO 95 on Windows.** The hinge sensor running on Linux does not move it, so either the Windows driver sends something more, or the DSP's `sns_angle` algorithm (the one with the GPIO pins, not advertised as a sensor) has to be started separately. Only needed if tablet mode should reach the kernel without a daemon.
 
 ## Sources
 

@@ -9,6 +9,7 @@
     ./firmware.nix
     ./audio.nix
     ./sensors.nix
+    ./tablet-mode.nix
     ./kernel-trim.nix
   ];
 }

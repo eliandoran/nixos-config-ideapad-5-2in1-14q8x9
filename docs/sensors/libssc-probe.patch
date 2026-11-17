@@ -35,15 +35,16 @@ diff -ru src/src/libssc-sensor-accelerometer.c probe/src/libssc-sensor-accelerom
 diff -ru src/src/libssc-sensor.c probe/src/libssc-sensor.c
 --- a/src/libssc-sensor.c
 +++ b/src/libssc-sensor.c
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
   * along with this program. If not, see <https://www.gnu.org/licenses/>.
   */
  
 +#include <stdlib.h>
++#include <string.h>
  #include "libssc-client-private.h"
  #include "libssc-common-private.h"
  #include "ssc-common.pb-c.h"
-@@ -204,6 +205,11 @@
+@@ -204,6 +206,11 @@
  		return;
  	}
  
@@ -55,15 +56,26 @@ diff -ru src/src/libssc-sensor.c probe/src/libssc-sensor.c
  	g_info ("Enabling sensor (%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT ") in '%s' mode", priv->uid_high, priv->uid_low, priv->stream_type == SSC_STREAM_TYPE_CONTINUOUS? "continuous" : "on-change");
  
  	/*
-@@ -233,6 +239,7 @@
+@@ -233,6 +240,18 @@
  	 */
  	} else if (priv->stream_type == SSC_STREAM_TYPE_ON_CHANGE) {
  		msg_id = SSC_MSG_REQUEST_ENABLE_REPORT_ON_CHANGE;
 +		if (g_getenv ("SSC_MSG_ID")) msg_id = (guint32) atoi (g_getenv ("SSC_MSG_ID"));
++		if (g_getenv ("SSC_PAYLOAD_HEX")) {
++			const gchar *hex = g_getenv ("SSC_PAYLOAD_HEX");
++			gsize n = strlen (hex) / 2;
++			buf = g_array_new (FALSE, FALSE, 1);
++			g_array_set_size (buf, n);
++			for (gsize i = 0; i < n; i++) {
++				gchar byte[3] = { hex[2 * i], hex[2 * i + 1], 0 };
++				buf->data[i] = (gchar) strtoul (byte, NULL, 16);
++			}
++			g_print ("REQUEST msg_id=%u payload=%s (%zu bytes)\n", msg_id, hex, n);
++		}
  	} else
  		g_assert_not_reached ();
  
-@@ -343,8 +350,11 @@
+@@ -343,8 +362,11 @@
  
  		/* Only default sensor for data type is reported */
  		if (suid_msg != NULL && suid_msg->n_uid > 0) {
@@ -77,7 +89,7 @@ diff -ru src/src/libssc-sensor.c probe/src/libssc-sensor.c
  
  			g_debug ("Discovered '%s' sensor (%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT ")", priv->data_type, priv->uid_high, priv->uid_low);
  			ssc_suid_response__free_unpacked (suid_msg, NULL);
-@@ -584,7 +594,7 @@
+@@ -584,7 +606,7 @@
  	msg.has_enable_updates = true;
  	msg.enable_updates = false;
  	msg.has_only_default_values = true;
