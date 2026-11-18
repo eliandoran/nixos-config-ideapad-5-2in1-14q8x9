@@ -6,7 +6,8 @@ The sound card is the ADSP's: the kernel driver `snd-x1e80100` builds it from th
 |---|---|
 | HDMI | Works (owner's report, 2026-11-16) |
 | Internal speakers | Work from boot when alsa-ucm-conf matches the topology (owner's report, 2026-11-16) |
-| Headphones, microphones, USB-C DisplayPort | Not tested |
+| Internal microphones | Do not work: the capture path runs but records silence (see Microphones) |
+| Headphones, headset microphone, USB-C DisplayPort | Not tested |
 
 ## What the card needs
 
@@ -61,7 +62,57 @@ Third boot, with alsa-ucm-conf 1.2.16.1 from the start:
 
 The late attach therefore came with a UCM profile that did not match the topology. With a matching profile from the start, the amplifiers attached normally. Why the mismatch left them unenumerated (perhaps the failed HiFi verb left the WSA path half set up, which would explain the bus clashes) is not known. **Inferred** from three boots.
 
+Do not request TLMM GPIO 192 to 214 from userspace. They are the same pads as LPASS GPIO 0 to 22 (LPASS pin n is TLMM pin 192 + n), handed to the LPASS pin controller by the firmware; the kernel lists them as `egpio`. Requesting one takes the pad away from LPASS until the next boot. **Measured** with TLMM GPIO 204, which is LPASS GPIO 12, the amplifiers' shutdown line: once it had been requested, the amplifiers stayed `UNATTACHED` and playback failed (`swrm_wait_for_wr_fifo_avail err write overflow`, then `ASoC error (-61)` on `WSA Playback`) while the pin was low, and attached again while `gpioset` held it high, twice in each direction. The firmware's ACPI tables list this pin for the audio device as a TLMM output, on the 83HL as well: Windows drives the shutdown line from that side. **Read.** That one pad fits the mapping; the other pins are **inferred** from it.
+
 Speaker protection: Windows configures the amplifiers' safe operating limits, and Linux does not, so jglathe's wiki warns that these amplifiers can damage the speakers. Mainline's machine driver (`sound/soc/qcom/x1e80100.c`) caps the WSA digital volume at −3 dB and the amplifier gain at 0 dB (`SpkrLeft/SpkrRight PA Volume`, maximum 6), so full volume in the desktop is the capped level. **Read**, and the cap was confirmed with `amixer`. Do not raise these limits.
+
+## Microphones
+
+The internal microphones record silence. The DMIC clock reaches its pin, and no microphone answers on any DMIC data line of the SoC. Where the microphones are, or what holds them off, is not found.
+
+What Windows has. **Read**, from the Windows driver packages and registry on this machine:
+
+- The internal microphone endpoint is a two-microphone array, stereo, 48 kHz, 16 bits, with the microphones about 14 cm apart on one line. It also has a 16 kHz low-power mode for wake words.
+- It belongs to Qualcomm's ACX static endpoints driver, not to the main audio miniport, whose own internal microphone endpoints are turned off.
+- Windows runs the signal through a third-party noise suppression effect. Linux has no counterpart.
+- The codec driver's power description switches two regulators, LDO15_B and LDO1_B (1.8 V), and takes TLMM GPIO 193 as a pulled-down input. The package is shared with Qualcomm's reference design and two other Lenovo models, so it does not describe this board in particular.
+- The codec driver gets four GPIOs from the ACPI tables, all with initial value 0: 191 (the WCD938x reset), 68 (the headset's US/Euro switch), 204 and 205. The 83HL's tables have 204 and not 205.
+
+What Linux has. The device tree gives the VA macro one DMIC pair (LPASS GPIO 6 clock and 7 data, DMIC0 and DMIC1), clocked at 2.4 MHz, with the microphones' supply routed from the WCD938x's `MIC BIAS1`. This is the same as on the IdeaPad Slim 5x (83HL), whose owners report working microphones on Jens Glathe's kernel. The T14s UCM profile routes DMIC0 and DMIC1 through decimators 0 and 1 to PCM 3, and PipeWire offers it as "Internal microphones".
+
+How pads were read. LPASS pin n is the same pad as TLMM pin 192 + n (see Speakers), and the TLMM's input bit (bit 0 of the register at `0xf100000 + pin * 0x1000 + 4`) shows the pad's level whoever owns it. **Measured:** TLMM 200 followed LPASS GPIO 8 driven high and low. A pad was sampled 30 times, by reading the TLMM register from a throwaway kernel module; a toggling line reads as a mix of 0 and 1. The LPASS pin controller's own input bit is not reliable: for GPIO 6 it reads 0 while the pad toggles, although it reads the SoundWire pins correctly. Read through it (`gpioget --as-is` on the LPASS gpiochip), the clock looked absent, and a day went into explaining a fault that did not exist. A probe has to be checked on the very pin it is used on.
+
+How the tests were run. Nothing in userspace can enable a regulator, vote a clock or force a codec bias, and the regmap debugfs files are read-only. Each was done from a throwaway kernel module, built out of tree against the running kernel the way `modules/kernel-fixes/embedded-controller` builds its driver, loaded for the test and unloaded after:
+
+- a regulator: `regulator_get` on the VA macro's platform device (`6d44000.codec`, supply `vdd-micb`) and `regulator_enable`;
+- an ADSP clock: `of_clk_get_from_provider` on the `q6prmcc` node with the clock's ID, then `clk_prepare_enable`;
+- a codec bias: `snd_soc_lookup_component` on the `audio-codec` device, then `snd_soc_dapm_force_enable_pin` and `snd_soc_dapm_sync`;
+- a register: `ioremap` and `readl`, only at addresses a mainline driver uses.
+
+None of these modules is in the repository.
+
+What happens. **Measured** on 7.3.4:
+
+- PCM 3 opens and runs at 48 kHz stereo. The samples are exact zeros, apart from a few small values in the first 0.2 s.
+- The clock is there. The clock pad (LPASS GPIO 6) is constant when idle and toggles during capture.
+- The data pad (LPASS GPIO 7) stays at 0 during capture, on every read.
+- No other pad carries data. Scanned during capture, only the TX, RX and WSA SoundWire pins and the DMIC clock toggle.
+- The other DMIC pairs are silent too. With `dmic2` and `dmic4` switched onto their pins (pinctrl debugfs `pinmux-select`) and selected in the VA macro, each clock pad toggles and each data pad stays at 0. The `dmic3` pair cannot be tried: its clock pin is the amplifiers' shutdown line.
+- No supply or pin changes it. Tried during capture, with the data pad read after each: each of the WCD938x's four microphone biases, forced on through DAPM; LDO1_B (the VA macro's `vdd-micb`, which nothing in Linux otherwise enables); LPASS GPIO 13, which is the pad of TLMM GPIO 205, high and low, with LDO1_B on and off.
+- Pressing the microphone mute key changes nothing. The key has no LED. The embedded controller's registers (those the ACPI tables name) read the same before and after.
+- LPASS GPIO 21 reads 1 although it is an unclaimed input with a pull-down, so something on the board drives it. LPASS GPIO 22 is TLMM GPIO 214, the Bluetooth enable.
+
+Dead ends, so that they are not repeated:
+
+- The VA macro's registers are right. Read from the hardware (regmap's `cache_bypass`), they match what the driver wrote, and they match the writes Windows makes on the Surface Pro 11 to start its microphone array (the register trace in geocausa/SP11X1e-audio).
+- Clocking the VA macro from `LPASS_CLK_ID_VA_CORE_MCLK` in place of `LPASS_CLK_ID_TX_CORE_MCLK` (a device tree overlay, one boot) gave no microphones and stopped the speaker amplifiers attaching.
+- Do not release LDO1_B. The firmware leaves it on and nothing in Linux holds it, so enabling it and releasing it again switches it off for the first time. The touchpad (I2C HID, interrupt on TLMM GPIO 3, level low) then stops working, with about 12,000 interrupts a second on that line in `/proc/interrupts`, until LDO1_B is enabled again or the machine reboots. A dead touchpad after a regulator test is this, not an input or tablet-mode fault. **Measured**, three times. It is not among the touchpad's supplies in the device tree, so it probably feeds a pull-up or level shifter on the touchpad's lines. **Inferred.**
+- Raw register access needs care: a read one slot past the LPASS pin controller's last pin (`0x6e97000`; its pins 0 to 22 are at `0x6e80000 + n * 0x1000`) reset the machine within a second, with no oops. Check every address against the driver's register list and the block's size before touching it, and never probe past the end.
+
+What is left:
+
+- The microphones may hang on the WCD938x's own DMIC inputs, which reach the SoC over the TX SoundWire bus. Testing that needs device tree routes for the codec's DMIC widgets. **Inferred** from every SoC DMIC line being silent.
+- They may be held off by something outside the audio path. Jens Glathe lists the 83GH's internal microphones as not working and writes that "they seem to be EC gated" (linux_ms_dev_kit discussion 37, 2026-09-28), without detail. The ACPI tables write no embedded controller register for audio, and only report the mute key (key event `0x84`, Lenovo utility key `0x3E`, which mainline's `ideapad-laptop` maps to `KEY_MICMUTE`). **Read.**
 
 ## How it was tested
 
@@ -76,4 +127,5 @@ Binding the card loads the audio graph into the ADSP. Under the rules in `CLAUDE
 ## Open points
 
 1. If the speakers are ever silent after boot with a matching UCM profile, check the amplifiers' status. If they are `UNATTACHED`, turn on SoundWire debug messages (`file drivers/soundwire/* +p` in `/proc/dynamic_debug/control`, or `dyndbg` on the kernel command line to cover probe).
-2. Test headphones, the microphones and DisplayPort over USB-C (DP0 and DP1).
+2. Test headphones, the headset microphone and DisplayPort over USB-C (DP0 and DP1).
+3. Microphones: test the WCD938x DMIC inputs (an overlay with routes for the codec's DMIC widgets, and the TX macro's SoundWire microphone inputs); ask in discussion 37 what "EC gated" rests on, and whether 83HL microphones work on mainline; look for a microphone enable among the embedded controller's registers.
