@@ -1,23 +1,24 @@
 # Keyboard backlight
 
-State on 2026-11-18. Machine: 83GH, BIOS Q1CN30WW. Everything here was established on Windows 11; nothing has been tested under Linux yet.
+State on 2026-11-18. Machine: 83GH, BIOS Q1CN30WW. The event chain was established on Windows 11, the register and the driver under Linux (7.3.4).
 
 Claims are marked **measured** (observed on the machine), **read** (from the firmware's ACPI tables or from Lenovo's Windows software) or **inferred**.
 
 ## Summary
 
-The embedded controller owns the keyboard backlight. It handles Fn+Space itself and keeps the state in one register. Windows never sets the light: it is only told about a change, so that it can draw the on-screen display.
+The embedded controller owns the keyboard backlight. On Windows it handles Fn+Space itself and keeps the state in one register. Windows never sets the light: it is only told about a change, so that it can draw the on-screen display.
 
-- **Fn+Space cycles four states**: off, auto, low, high, in that order. **Measured.**
-- **The state is in register `0x08`** of the embedded controller at `0x76` (the controller of `docs/thermals.md`). The high nibble is the level, the low nibble the kind of backlight. **Read.**
+- **Fn+Space cycles four states** on Windows: off, auto, low, high, in that order. **Measured.**
+- **The state is in register `0x08`** of the embedded controller at `0x76` (the controller of `docs/thermals.md`). The high nibble is the level, the low nibble the kind of backlight. **Read**, and confirmed under Linux. **Measured.**
 - **No Windows software can set the light.** Not the firmware's WMI methods, not Lenovo's Fn-key service, not Lenovo Vantage. **Read.**
-- **Under Linux nothing reads or sets it**, because the whole chain on Windows runs through ACPI, and this machine boots Linux from a device tree. Reading register `0x08` should give the state, and writing it may set it. Neither has been tried: see [Still to test under Linux](#still-to-test-under-linux).
+- **Under Linux, Fn+Space does nothing**: it types a space, and the register does not change. The controller's whole Fn layer is inactive there (`docs/fn-keys.md`). **Measured.**
+- **Writing the register sets the light.** With the kernel fixes on, the embedded controller driver exposes it as the LED `ideapad::kbd_backlight`, which UPower and the desktops use. See [Under Linux](#under-linux).
 
 ## What happens on Fn+Space
 
 On Windows, in order. **Read** from the ACPI tables unless marked.
 
-1. The embedded controller changes the light by itself. Nothing in the tables or in Lenovo's software writes to it (see [What does not control it](#what-does-not-control-it)), and the on-screen display only ever reports a state the controller already has. That the controller handles the key without help is **inferred** from this. It follows that Fn+Space should work under Linux with no software at all; that is **inferred** too.
+1. The embedded controller changes the light by itself. Nothing in the tables or in Lenovo's software writes to it (see [What does not control it](#what-does-not-control-it)), and the on-screen display only ever reports a state the controller already has. That the controller handles the key without help is **inferred** from this. Under Linux it does not handle it (see [Under Linux](#under-linux)), so the controller needs something from the host first, probably from the ACPI firmware at boot. **Inferred.**
 2. The controller raises its interrupt. The tables give it as an edge-triggered, active-low, wake-capable GPIO interrupt on pin `0x140` of the GPIO controller, a number beyond the TLMM's real pins. Which TLMM pin that is has not been established.
 3. The firmware reads register `0x00`, the pending event (`docs/sensors.md`), and gets `0x04`, which means a key event. It then reads the sub-event from register `0x04` and gets `0x86`.
 4. The handler for `0x86` reads register `0x08` and turns it into one of four codes (table below). It stores the code in register `0x05`, which the firmware uses as a mailbox, and notifies a WMI device (`PNP0C14`, unit `LSK20`).
@@ -38,9 +39,9 @@ Register `0x08`, one byte. **Read**, from the handler for sub-event `0x86`.
 | `0x2` | high | `0x42` |
 | anything else | auto | `0x43` |
 
-So the register should read `0x03` for off, `0x13` for low and `0x23` for high. For auto the firmware only tests that the nibble is none of the other three; `0x33` is the natural value. **Inferred.**
+So the register reads `0x03` for off, `0x13` for low and `0x23` for high. For auto the firmware only tests that the nibble is none of the other three; the controller boots into auto with `0x33`. **Measured** under Linux.
 
-The firmware has an accessor that writes one byte to register `0x08`, next to the one that reads it. Nothing in the tables calls it. **Read.** That suggests the controller accepts a write there, and that the firmware's authors never needed one. **Inferred.**
+The firmware has an accessor that writes one byte to register `0x08`, next to the one that reads it. Nothing in the tables calls it. **Read.** The controller does accept a write there (see [Under Linux](#under-linux)).
 
 What auto does is not known: whether the controller has a light sensor of its own, or follows something else.
 
@@ -76,22 +77,31 @@ Each of these looked like a way to set or read the light. None is. **Read.**
 
 ## Other key events on the same path
 
-The firmware turns eight more sub-events of event `0x04` into codes for the same WMI event, without reading any state. **Read.** They are the Fn-lock change and the keys that send nothing over HID: microphone mute, airplane mode and the star key. `docs/fn-keys.md` has the table and what was measured. Under Linux none of these reaches anything, for the same reason as the backlight: nobody answers the controller's interrupt.
+The firmware turns eight more sub-events of event `0x04` into codes for the same WMI event, without reading any state. **Read.** They are the Fn-lock change and the keys that send nothing over HID: microphone mute, airplane mode and the star key. `docs/fn-keys.md` has the table and what was measured. Under Linux none of these reaches anything: the controller's Fn layer is inactive there, and nothing answers its interrupt.
 
-## Still to test under Linux
+## Under Linux
 
-Both tests use `i2ctransfer` from i2c-tools as root, on the bus of `docs/thermals.md` (`/dev/i2c-2` so far; check, the number is not stable). With the kernel fixes on, the hwmon driver holds the address, so `-f` is needed.
+**Measured** on 2026-11-18, kernel 7.3.4 with the kernel fixes on, with `i2ctransfer` from i2c-tools as root on the bus of `docs/thermals.md` (`/dev/i2c-2`; check, the number is not stable). The embedded controller driver holds the address, so `-f` is needed.
 
-1. **Read the state.** `i2ctransfer -f -y 2 w1@0x76 0x08 r1` sends the register number and reads one byte. It writes nothing else. Run it, press Fn+Space, and run it again, through all four states. Expected: `0x03`, `0x33`, `0x13`, `0x23`. This also settles whether Fn+Space works under Linux at all.
-2. **Write the state**, only once reading works and the values are as expected. `i2ctransfer -f -y 2 w2@0x76 0x08 0x23` writes one byte, `0x23`, to register `0x08`. Then read it back and look at the keyboard.
-   - This is the one unknown here. The firmware's unused accessor is the only sign that the controller takes a write at `0x08`.
-   - Writes to register `0x07` (the fan mode) have been made on this machine without trouble, and this is the embedded controller, not the ADSP. Even so, a write the controller does not expect could do anything. Save your work first.
-   - Write only values that were read from the register in step 1.
+- **Reading.** `i2ctransfer -f -y 2 w1@0x76 0x08 r1` reads `0x33` after boot: auto, with the kind of backlight 3, as the firmware's table has it.
+- **Fn+Space does not work.** Pressed through the cycle twice while the register was polled every 0.2 s: the keyboard light did not change, the register stayed at `0x33`, and the keyboard sent an ordinary Space key over HID. Fn+Space, Fn lock and the Fn shortcuts all fail the same way (`docs/fn-keys.md`).
+- **Writing.** `i2ctransfer -f -y 2 w2@0x76 0x08 <value>` writes one byte. First `0x33`, the value the register already held, then `0x03`, `0x23`, `0x13` and `0x33` again. Each read back as written and the light followed: off, then on, with `0x13` visibly dimmer than `0x23`. The high level is itself not very bright. Nothing else changed: the fan mode register `0x07` and the hwmon readings stayed as they were.
 
-If both work, the natural home is the embedded controller driver (`modules/kernel-fixes/embedded-controller/`), as an LED class device named `kbd_backlight`, which UPower and the desktops pick up. Two things would still be open:
+### The driver
 
-- **Changes made with Fn+Space** would go unnoticed unless the driver polls, because the controller's interrupt is not described in the device tree and its pin is not known. Handling the interrupt also means reading register `0x00`, which dequeues events, something the driver deliberately does not do today.
-- **Auto** has no place in the LED class's brightness scale and would need its own attribute.
+With `hardware.ideapad-83gh.kernel.fixes` on, the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) registers the LED `ideapad::kbd_backlight`:
+
+- `brightness`, 0 to 2: off, low, high. Writing it writes `0x03`, `0x13` or `0x23` to register `0x08`. Reading it reads the register; auto reads as 0.
+- `auto`: reads 1 while the controller runs the light by itself (`0x33`). Writing 1 selects auto; writing 0 returns to the last brightness set.
+- It registers only if the low nibble of `0x08` reads 3, the kind this machine has, so that a controller with another layout is never written.
+
+UPower finds it as the keyboard backlight (`org.freedesktop.UPower.KbdBacklight`, maximum 2), so desktops that use UPower get a keyboard-brightness control. **Measured**, with the module loaded by hand on 7.3.4: each brightness and auto wrote the expected value and switched the light.
+
+What is still open:
+
+- **Fn+Space.** If the controller's Fn layer is ever brought up under Linux, Fn+Space changes would go unnoticed by the driver unless it polls or handles the controller's interrupt, which is not in the device tree and whose pin is not known. Handling the interrupt also means reading register `0x00`, which dequeues events, something the driver deliberately does not do.
+- **Auto.** What it follows is not known. How it behaves under Linux was not observed.
+- **Suspend.** Whether the controller keeps the state across suspend was not tested.
 
 ## How this was read
 
