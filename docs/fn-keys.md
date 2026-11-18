@@ -11,7 +11,7 @@ The keyboard reports its special keys in two ways, and under Linux only part of 
 - **Most are ordinary HID keys**: mute, volume, screen brightness, calculator, Print Screen, the navigation keys on Fn and the arrows, and several keys that send a Windows shortcut. **Measured.** Under Linux the media keys and the calculator arrive with no help from this flake. **Measured.**
 - **Three keys send nothing over HID**: microphone mute, airplane mode and the star key. They exist only as events from the embedded controller, the path the keyboard backlight uses (`docs/keyboard-backlight.md`). **Measured.** Under Linux they do nothing. **Measured.**
 - **Fn lock is kept by the controller.** On Windows, Fn+Esc switches the top row between the two sets by itself and reports the change as an event. **Measured.**
-- **Under Linux the controller's Fn layer is inactive.** The top row sends F1 to F12 and needs Fn for the media keys, Fn+Esc does nothing and its LED stays off, and Fn+Space, Fn+F7, Fn+F9, Fn+F10, Fn+F11 and the Print Screen key send no HID report at all. **Measured.** On Windows the controller does all of this by itself, so it probably waits for something the ACPI firmware does at boot. **Inferred.**
+- **Under Linux the controller's Fn layer is inactive.** The top row sends F1 to F12 and needs Fn for the media keys, Fn+Esc does nothing and its LED stays off, and Fn+Space, Fn+F7, Fn+F9, Fn+F10, Fn+F11 and the Print Screen key send no HID report at all. **Measured.** Since that evening it is inactive on Windows too, across restarts and a sleep, so the state is held in the controller and is not something Linux fails to set up at boot (see [The same state on Windows](#the-same-state-on-windows)). **Measured.** The firmware's ACPI tables make no boot-time write to the controller at all. **Read.**
 - **The event codes are the ones mainline already knows.** On x86 IdeaPads the `ideapad-laptop` driver receives the same WMI event and maps the same codes to keys. **Read.** That driver is bound to ACPI and cannot run here, but its table says what each code should become.
 
 ## How it was measured
@@ -107,63 +107,62 @@ The keyboard behaves as if Fn lock were on, and the controller's own Fn function
 - **Fn+F4 (microphone mute), Fn+F8 (airplane mode) and the star key send nothing**, as on Windows, where they are controller events only.
 - The arrow keys pressed with Fn gave plain arrows in the log; whether Fn was held at that moment was not checked.
 
-So under Linux the controller keeps Fn lock on and does not run its Fn layer: Fn lock, the keyboard backlight and the Windows-shortcut keys are all handled by the controller on Windows, and all are missing here. The HID keys that remain are the ones whose Fn mapping is fixed. **Inferred**: the controller probably waits for something the ACPI firmware does at boot on Windows and Linux never does, such as a write that announces the operating system. The ACPI tables have not been searched for it yet; the next step is to read the DSDT's `_INI`, `_REG` and `_OSI`-dependent code and the embedded controller's GPIO interrupt setup for writes to the controller at `0x76`.
+So under Linux the controller keeps Fn lock on and does not run its Fn layer: Fn lock, the keyboard backlight and the Windows-shortcut keys are all handled by the controller on Windows, and all are missing here. The HID keys that remain are the ones whose Fn mapping is fixed. This was first read as the controller waiting for a write the ACPI firmware makes at boot. The tables make no such write, and the same state has since been seen on Windows; the sections after this one have both.
 
 Nothing is packaged for these keys.
 
 - **The controller's keys** need its events. The interrupt is not in the device tree, its pin is not known, and reading the event register dequeues events, which the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) deliberately never does (`docs/keyboard-backlight.md`). A driver that handled the interrupt could report these codes with mainline's key codes, but only once the controller generates them under Linux.
 - **The keyboard backlight** can be set without the keys, through the driver's LED (`docs/keyboard-backlight.md`).
 
-## Still to read on Windows
+## The same state on Windows
 
-The question: **what does the host write to the embedded controller after power-on that Linux never writes?** The Fn layer is the test for it, and the microphones may depend on the same write (`docs/audio.md`, What is left). This section is the brief for that search, to be done on Windows with the live tables (the decompiled DSDT and every SSDT, as in `docs/keyboard-backlight.md`, How this was read).
+**Measured** on 2026-11-18, late evening, on Windows 11, unless marked.
 
-What is known that bears on it:
+- **The Fn layer worked on Windows that afternoon** (the measurements above), and has been inactive there since the evening's Linux sessions: no Fn lock, no Fn+Space. Windows had been booted at 16:29, and its System log shows each of its three shutdowns after that as a restart (18:12, 22:42, 22:54). How the Linux sessions in between ended was not recorded, so the controller may not have lost power since the afternoon.
+- **No key event arrives.** A subscription to `LENOVO_UTILITY_EVENT` recorded nothing while Fn+Space was pressed.
+- **A sleep does not bring it back.** The display was turned off, which on this machine is Modern Standby: the System log has the entry and, 26 s later, the exit. Fn+Space did nothing before, during or after. The firmware rewrites the controller's standby flags on that path (next section), so those flags are not what holds the Fn layer off.
+- **The posture event does not seem to arrive either.** The firmware removes the touchpad device while the controller reports the screen folded back, and re-checks it only when the controller's posture event is handled. **Read.** With the screen folded into the tablet position for several seconds, the touchpad device stayed present. Whether it normally disappears on Windows has not been observed, so this is weak evidence on its own.
 
-- Under Linux, after a cold boot, the controller acts as if Fn lock were on and runs none of its Fn functions (see Under Linux). **Measured.**
-- Under Linux, register `0x07` (fan mode) reads `0x00`, which is none of the values Windows writes (`docs/thermals.md`). So Windows writes the controller at some point after power-on, and nothing on Linux does. **Measured** on Linux; when Windows makes that write is not known.
-- The controller is at I2C address `0x76`, reached through GenericSerialBus fields (`docs/thermals.md`, The embedded controller in the ACPI tables). Its interrupt is GPIO pin `0x140`; event register `0x00`, sub-event `0x04`, mailbox `0x05` (`docs/keyboard-backlight.md`).
+So the state is not something Linux fails to set up at boot. It is held in the controller, it survives a restart, and Windows does not clear it by booting or by sleeping.
 
-### 1. Map every write
+## What the tables write to the controller
 
-List every field in the tables that is backed by the controller at `0x76`: name, register, length. Then every place that stores to one of those fields. For each, give:
+The search the Linux findings called for: every write the firmware can make to the controller at `0x76`. **Read**, from the live DSDT. It is the only ACPI table with code; the firmware has no SSDT.
 
-- the register and the value written, or where the value comes from;
-- the method that writes it, and the condition it sits under (an `_OSI` result, `OSYS`, a flag);
-- when that method runs, as far as the tables tell: at boot, on wake, on an event, or only when a driver calls it.
+| Register | What is written | By | When |
+|---|---|---|---|
+| `0x01` | bit 1 set | Windows' Modern Standby notification, screen off | when the display turns off |
+| `0x01` | bit 2 set | the same, standby entry | on entering standby |
+| `0x01` | bit 1 cleared | the same, standby exit | on leaving standby |
+| `0x01` | bits 1 and 2 cleared | the same, screen on | when the display turns on |
+| `0x01` | `0x00` | the region handler's `_REG`, on disconnect | when the operating system detaches from the bus region |
+| `0x05` | the event code | every key-event handler | on each key event (`docs/keyboard-backlight.md`) |
+| `0x07` | the fan mode | `SetSmartFanMode` | only when a driver calls it (`docs/thermals.md`) |
+| `0x10`, `0x12` | a command and its argument | `GetDataByPackage` | only when a driver calls it |
+| `0xB2` to `0xFD` | the caller's argument | the ODM's manufacturing interface | only when a program calls it |
 
-Registers that are written but never read, or written with constants, are the best candidates. So are writes to registers not yet explained in these docs.
+- **Nothing announces the operating system.** There is no `_INI` and no `_OSI` anywhere in the table. `_REG`, on connect, sets a flag the other methods test and asks Windows to re-check the touchpad; it writes nothing to the controller.
+- **The standby notification** is Microsoft's (`_DSM` UUID `11e00d56-ce64-47ce-837b-1f898f9aa461` on the power-management device), functions 3, 4, 7 and 8. Register `0x01` is read before each of these writes, so it holds the host's sleep state as two flags.
+- **On each interrupt** the firmware reads `0x00`, then `0x04` when the event is a key event. Nothing in the tables enables, masks or acknowledges events in any other way.
+- **Write accessors exist for `0x08`, `0x0A`, `0xB8` and `0xD8`** and are never called.
+- **No GPIO carries the host's state.** Two output-only pins are declared (`0x22` and `0x5A`) and no method drives them.
+- **The keyboard has no vendor driver.** It runs on Windows' own HID-over-I2C driver with no filter, and no driver package names it. The keyboard's own ACPI device has only the standard HID descriptor method.
 
-### 2. The paths that run without being asked
+## What may hold the Fn layer off
 
-In order of likelihood:
+**Inferred.** Nothing below has been tested.
 
-1. **`_REG`** methods, anywhere, for the GenericSerialBus space (`0x09`). The operating system calls them when it makes the I2C region available. The classic "the OS is ready" write sits here, often with a flag such as `ECAV` that other methods test before touching the controller.
-2. **`_INI`** of the controller's device, of its parent I2C controller, of `\_SB`, of the WMI device `LSK20`, of the keyboard (`QTEC0001`), and of the Lenovo devices `IDEA200D` and `IDEA200E`.
-3. **`_OSI` and `OSYS`.** Code that sets a variable from the Windows version and later writes it, or something derived from it, to the controller.
-4. **`_OSC`** on `\_SB` and on the controller's device.
-5. **Modern Standby.** The `_DSM` with UUID `c4eb40a0-6cd2-11e2-bcfd-0800200c9a66` (the low-power S0 idle notifications): Windows calls its display-off, display-on, sleep-entry and sleep-exit functions, and controllers often get a command there. Also `_PS0`, `_PS3`, `_ON`, `_OFF`, `_WAK`, `_PTS`.
-6. **The interrupt's setup.** `_AEI` and the `_EVT` (or `_Exx`) handler for pin `0x140`. Look for an event-enable or mask write besides the reads of `0x00`, `0x04` and `0x05`.
+The controller's interrupt is edge-triggered and active low, and each interrupt reads one event. Under Linux nothing reads events at all. If the controller keeps the line low while an event is unread, an event left behind under Linux stays there through a restart, because a restart does not power the controller down, and Windows then waits for a falling edge that cannot come. That fits the timeline, the missing key events, the posture event that did not arrive, and a sleep making no difference. It does not by itself explain why an unread event would stop Fn lock and Fn+Space, which the controller does on its own; the controller may refuse a function whose event it cannot queue.
 
-### 3. The paths a driver calls
+The other possibility is a state inside the controller that something done under Linux that evening left behind: the writes to `0x08`, or the reads of every register the tables name, which include the event register, the packet interface and the manufacturing interface's test registers. Those reads were taken to be passive. On a controller whose registers are commands, that is not certain.
 
-Methods that only run when a Windows driver asks for them:
+## Next tests
 
-- every `_DSM` (with its UUID and function numbers) on the keyboard, the controller, `IDEA200D`, `IDEA200E` and the audio codec's device;
-- the WMI methods of `LSK20` and the other `PNP0C14` devices (`_WDG`, `WMxx`) that reach the controller, including `GetDataByPackage` through registers `0x10` to `0x13`.
+In this order, because each one decides what the next should be.
 
-For each one that writes the controller, find which driver binds the device (`pnputil /enum-devices /drivers`) and whether that driver calls it: look for the method name or the UUID in its binaries.
+1. **Power off, then boot Windows.** A full shutdown, not a restart. If Fn+Space works again, a power-off clears the state and a restart does not.
+2. **If it works again: boot Linux from power-off and press Fn+Space before anything else is done to the controller.** Then, as root, read the event register: `i2ctransfer -f -y 2 w1@0x76 0x00 r1` (and `0x04` if it returns 4). The read dequeues one event, which is what Windows does on every interrupt, and writes nothing else. A non-zero value means an event was waiting. Repeat until it returns 0, then try Fn+Space again.
+3. **Also read the standby flags**, `i2ctransfer -f -y 2 w1@0x76 0x01 r1`, a plain read. The sleep test above makes them an unlikely cause, but their value under Linux has never been seen.
+4. **If a power-off does not bring it back**, the state is persistent, and the controller needs a reset by Lenovo's procedure. Then the evening's register reads and writes have to be repeated one group at a time to find the one that did it.
 
-### 4. Audio, while there
-
-Any field, method or comment that ties the controller to audio: names with `MIC`, `AUD`, `DMIC`, `AMP` or `CODEC`, and any GPIO the controller's methods drive. `docs/audio.md` says the tables write no controller register for audio. That was read for the codec's devices; confirm it across the whole of the tables.
-
-### 5. If the tables show nothing
-
-Record which ACPI methods Windows runs during boot, with an ETW boot trace of the kernel's ACPI provider. `logman query providers` gives its exact name. A write made from a method no one would think to read shows up there.
-
-### What to bring back
-
-- A table: register, value, method, condition, when it runs. Mark each line **read**, and say which of them run without a driver.
-- No ASL in the repository or in commits. Describe each write; do not paste the method (`CLAUDE.md`, no vendor material).
-- The writes to try under Linux, in order, with the values the firmware itself uses. Each is then repeated with `i2ctransfer` from a cold boot. Fn+Space is the first check (the backlight changes, or `0x08` moves). A microphone recording comes second, because it runs the audio graph on the ADSP.
+If reading events is what keeps the Fn layer alive, the embedded controller driver has to do it: handle the interrupt, whose pin is still not known, or poll.
