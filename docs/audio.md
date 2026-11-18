@@ -68,17 +68,41 @@ Speaker protection: Windows configures the amplifiers' safe operating limits, an
 
 ## Microphones
 
-The internal microphones record silence. The DMIC clock reaches its pin, and no microphone answers on any DMIC data line of the SoC. Where the microphones are, or what holds them off, is not found.
+The internal microphones record silence on Linux. The DMIC clock reaches its pin, and no microphone answered on any DMIC data line that was tried. Windows records from a different DMIC pair than the device tree sets up: DMIC2 and DMIC3, powered from `MIC BIAS1`. That pair has not been tried on Linux with its bias on, and it is the next test (see What is left).
 
-What Windows has. **Read**, from the Windows driver packages and registry on this machine:
+### What Windows does
 
-- The internal microphone endpoint is a two-microphone array, stereo, 48 kHz, 16 bits, with the microphones about 14 cm apart on one line. It also has a 16 kHz low-power mode for wake words.
-- It belongs to Qualcomm's ACX static endpoints driver, not to the main audio miniport, whose own internal microphone endpoints are turned off.
+The endpoint. **Read**, from the Windows driver packages and registry on this machine:
+
+- The internal microphone endpoint is a two-microphone array, stereo, 48 kHz, 16 bits, with the microphones about 14 cm apart on one line. It also has a 16 kHz mode for wake words, in a low-power and a high-power variant.
+- It belongs to Qualcomm's ACX static endpoints driver (`qcasd`), not to the main audio miniport, whose own internal microphone endpoints are turned off. The endpoint is marked as using the internal codec, so its capture path is set up by Qualcomm's codec driver (`qcaucd`), the same driver that runs the speakers and the headset.
 - Windows runs the signal through a third-party noise suppression effect. Linux has no counterpart.
-- The codec driver's power description switches two regulators, LDO15_B and LDO1_B (1.8 V), and takes TLMM GPIO 193 as a pulled-down input. The package is shared with Qualcomm's reference design and two other Lenovo models, so it does not describe this board in particular.
-- The codec driver gets four GPIOs from the ACPI tables, all with initial value 0: 191 (the WCD938x reset), 68 (the headset's US/Euro switch), 204 and 205. The 83HL's tables have 204 and not 205.
 
-What Linux has. The device tree gives the VA macro one DMIC pair (LPASS GPIO 6 clock and 7 data, DMIC0 and DMIC1), clocked at 2.4 MHz, with the microphones' supply routed from the WCD938x's `MIC BIAS1`. This is the same as on the IdeaPad Slim 5x (83HL), whose owners report working microphones on Jens Glathe's kernel. The T14s UCM profile routes DMIC0 and DMIC1 through decimators 0 and 1 to PCM 3, and PipeWire offers it as "Internal microphones".
+The path. **Read**, from the audio calibration database that Lenovo's driver package installs for this model (one file per subsystem ID; this machine's is 3807). Its chunk layout is that of Qualcomm's open-source AudioReach graph services. Besides the DSP graphs it holds a table for the codec driver, one entry per capture device and channel count:
+
+- The DSP reads the array from the VA macro: codec DMA interface TX0 of the VA type, channels 0 and 1, at 48 kHz. That is `VA_CODEC_DMA_TX_0`, the interface Linux uses. The wake-word devices use the same interface at 16 kHz.
+- The codec driver feeds those two channels from **DMIC2 and DMIC3**, turns on the WCD938x's **`MIC BIAS1` at 1.8 V**, and sets a clock divider of 8. The driver's dividers count from 19.2 MHz, so that is 2.4 MHz, the rate the device tree has. The table's fields are not documented. This reading of them is **inferred**: it rests on the headset's entry (analogue input 2 with bias 2, as on every WCD938x design), on the values the driver accepts for its divider, and on the match with the reference board below.
+- The two wake-word devices use DMIC1 and DMIC0, in that order, with `MIC BIAS3`. A four-channel device uses all four, with both biases. No 48 kHz capture device uses DMIC0 or DMIC1 alone.
+- The numbers count as in Linux. In this table DMIC0 and DMIC1 go with `MIC BIAS3` and DMIC2 and DMIC3 with `MIC BIAS1`, which is exactly the routing of the X1E80100 reference board's device tree (`x1-crd.dtsi`). On that board DMIC2 and DMIC3 are the second pair, `dmic23_default`: clock on LPASS GPIO 8, data on LPASS GPIO 9.
+- The table is the same in the files for the two other Lenovo subsystem IDs in the package (3806 and 3808) and in Qualcomm's reference file. Lenovo did not change the routing, so on this board the microphones have to be where the reference design has DMIC2 and DMIC3. **Inferred**: a file made for the reference design could also be wrong for this board in a way that happens to work, but then the array would have to sit on the pins of DMIC2 and DMIC3 all the same.
+
+The codec driver. **Read**, from a disassembly of `qcaucd`:
+
+- It maps the LPASS macros itself and numbers their registers like Qualcomm's downstream Linux driver: TX at 0x0000, RX at 0x1000, WSA at 0x2000, VA at 0x3000, WSA2 at 0x4000.
+- To start a digital microphone it clears the reset-all bit in the VA macro's DMIC configuration register, writes the clock divider into the pair's control register (one register for each pair of microphones) and sets its enable bit. Mainline's `lpass-va-macro` does the same. Divider values 4, 6, 8, 16 and 32 are accepted, and 4 (4.8 MHz) is used when the table gives none.
+- It writes no pin controller registers. Who muxes the DMIC pins on Windows was not found; the ADSP's device tree, in the firmware package, lists the LPASS pin controller without any pin states.
+- Its power description switches two regulators, LDO15_B and LDO1_B (1.8 V), and in one state makes TLMM GPIO 193 a pulled-down input owned by the application processor. That pad is LPASS GPIO 1, the TX SoundWire data line, and the same resource list has a wake interrupt, so this is probably the headset's wake line while the bus is stopped. **Inferred.** The package is shared with Qualcomm's reference design and two other Lenovo models.
+- It gets four GPIOs from the ACPI tables, in this order, all with initial value 0: 191 (the WCD938x reset), 204, 205 and 68. The driver package's comments make the fourth the headset's US/Euro switch. On the reference board LPASS GPIO 12 and 13, the pads of 204 and 205, are the shutdown lines of its two pairs of speaker amplifiers. So 205 is probably that board's second shutdown line, left in the tables of a laptop with one pair, and not a microphone line. **Inferred.** The 83HL's tables have 204 and not 205.
+- The ACPI tables give the codec no other pin, so nothing in them enables or selects the microphones.
+
+Recorded on Windows. **Measured**, 2026-11-18, with music playing from the laptop's own speakers:
+
+- In exclusive mode, which bypasses the Windows effects, the array gives two different channels, a few samples apart, at about −48 dBFS, and their loudness follows the music (envelope correlation 0.65 with a loopback recording). The microphones work on this unit.
+- In shared mode the stream is digital silence after the first second, with both channels identical, in the default mode and with the raw option. The noise suppression removes music completely. A shared-mode recording of music says nothing about the microphones; record speech, or use exclusive mode.
+
+### On Linux
+
+What Linux has. The device tree gives the VA macro one DMIC pair (LPASS GPIO 6 clock and 7 data, DMIC0 and DMIC1), clocked at 2.4 MHz, with the microphones' supply routed from the WCD938x's `MIC BIAS1`. It has no pin state and no route for DMIC2 and DMIC3. Jens Glathe's device trees for the IdeaPad Slim 5x (83HL), the ThinkBook 16 and the ThinkPad T14s have the same pair and bias; owners of the 83HL report working microphones on his kernel. The T14s UCM profile routes DMIC0 and DMIC1 through decimators 0 and 1 to PCM 3, and PipeWire offers it as "Internal microphones".
 
 How pads were read. LPASS pin n is the same pad as TLMM pin 192 + n (see Speakers), and the TLMM's input bit (bit 0 of the register at `0xf100000 + pin * 0x1000 + 4`) shows the pad's level whoever owns it. **Measured:** TLMM 200 followed LPASS GPIO 8 driven high and low. A pad was sampled 30 times, by reading the TLMM register from a throwaway kernel module; a toggling line reads as a mix of 0 and 1. The LPASS pin controller's own input bit is not reliable: for GPIO 6 it reads 0 while the pad toggles, although it reads the SoundWire pins correctly. Read through it (`gpioget --as-is` on the LPASS gpiochip), the clock looked absent, and a day went into explaining a fault that did not exist. A probe has to be checked on the very pin it is used on.
 
@@ -111,8 +135,9 @@ Dead ends, so that they are not repeated:
 
 What is left:
 
-- The microphones may hang on the WCD938x's own DMIC inputs, which reach the SoC over the TX SoundWire bus. Testing that needs device tree routes for the codec's DMIC widgets. **Inferred** from every SoC DMIC line being silent.
-- They may be held off by something outside the audio path. Jens Glathe lists the 83GH's internal microphones as not working and writes that "they seem to be EC gated" (linux_ms_dev_kit discussion 37, 2026-09-28), without detail. The ACPI tables write no embedded controller register for audio, and only report the mute key (key event `0x84`, Lenovo utility key `0x3E`, which mainline's `ideapad-laptop` maps to `KEY_MICMUTE`). **Read.**
+- DMIC2 and DMIC3 with `MIC BIAS1` on, which is what Windows uses. The test above that switched the second pair onto its pins found the data pad at 0, but the device tree routes `MIC BIAS1` only to DMIC0 and DMIC1, so with the decimators moved to DMIC2 and DMIC3 nothing asks for the bias. Whether it was on in that test was not recorded, and the bias tests read the first pair's data pad. **Inferred**: the two tests together fit microphones that sit on the second pair and had either no clock or no supply each time. To test: an overlay that gives the VA macro `pinctrl-0 = <&dmic01_default>, <&dmic23_default>` and adds the routes `"VA DMIC2", "MIC BIAS1"` and `"VA DMIC3", "MIC BIAS1"` to the sound node; then set `VA DMIC MUX0` to `DMIC2` and `VA DMIC MUX1` to `DMIC3`, record from PCM 3, and read the pad of LPASS GPIO 9 (TLMM 201). If it works, the UCM profile needs the same two mux values, and the finding belongs in discussion 37.
+- If that pair is silent too, the microphones may hang on the WCD938x's own DMIC inputs, which reach the SoC over the TX SoundWire bus. The Windows table speaks against it: it feeds the VA macro from plain DMIC sources, and names an analogue input only for the headset.
+- They may be held off by something outside the audio path. Jens Glathe lists the 83GH's internal microphones as not working and writes that "they seem to be EC gated" (linux_ms_dev_kit discussion 37, 2026-09-28), without detail. The ACPI tables write no embedded controller register for audio, and only report the mute key (key event `0x84`, Lenovo utility key `0x3E`, which mainline's `ideapad-laptop` maps to `KEY_MICMUTE`). **Read.** Nothing found in the Windows codec driver's configuration points to such a gate either.
 
 ## How it was tested
 
@@ -128,4 +153,4 @@ Binding the card loads the audio graph into the ADSP. Under the rules in `CLAUDE
 
 1. If the speakers are ever silent after boot with a matching UCM profile, check the amplifiers' status. If they are `UNATTACHED`, turn on SoundWire debug messages (`file drivers/soundwire/* +p` in `/proc/dynamic_debug/control`, or `dyndbg` on the kernel command line to cover probe).
 2. Test headphones, the headset microphone and DisplayPort over USB-C (DP0 and DP1).
-3. Microphones: test the WCD938x DMIC inputs (an overlay with routes for the codec's DMIC widgets, and the TX macro's SoundWire microphone inputs); ask in discussion 37 what "EC gated" rests on, and whether 83HL microphones work on mainline; look for a microphone enable among the embedded controller's registers.
+3. Microphones: test DMIC2 and DMIC3 with `MIC BIAS1` on, as Windows uses them (see What is left). Only if that fails: test the WCD938x DMIC inputs (an overlay with routes for the codec's DMIC widgets, and the TX macro's SoundWire microphone inputs); ask in discussion 37 what "EC gated" rests on, and whether 83HL microphones work on mainline; look for a microphone enable among the embedded controller's registers.
