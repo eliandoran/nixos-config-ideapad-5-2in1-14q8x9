@@ -252,6 +252,7 @@ Reached read-only with `i2cget` from i2c-tools. **Measured** unless marked.
 - I2C address `0x76` on the controller the device tree calls `i2c5` (`/dev/i2c-2` on the running system; check the bus number, it is not stable). The device tree has no node for it and no driver is bound.
 - Registers are read as SMBus byte data. The firmware reads a few as longer blocks. (**Read.**)
 - `0x00`: pending event, read to dequeue. `0x04`: sub-event for event 4. `0x0A`: posture mode. `0xB6`: status byte described above. (Meanings **read** from the ACPI tables; `0x0A` and `0xB6` values **measured**.)
+- Event 4 is a key event. Its sub-events and the keyboard backlight register (`0x08`) are in `docs/keyboard-backlight.md`. (**Read.**)
 - It is not the controller of the X1E reference design or the Yoga Slim 7x: those use event register `0x05`, and their drivers will not fit. The 83HL's controller is different again (another address and protocol). (**Read.**)
 - Only reads were ever sent. Writing registers is unexplored and should stay that way without a reason.
 
