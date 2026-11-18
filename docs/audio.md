@@ -95,10 +95,11 @@ The codec driver. **Read**, from a disassembly of `qcaucd`:
 - It gets four GPIOs from the ACPI tables, in this order, all with initial value 0: 191 (the WCD938x reset), 204, 205 and 68. The driver package's comments make the fourth the headset's US/Euro switch. On the reference board LPASS GPIO 12 and 13, the pads of 204 and 205, are the shutdown lines of its two pairs of speaker amplifiers. So 205 is probably that board's second shutdown line, left in the tables of a laptop with one pair, and not a microphone line. **Inferred.** The 83HL's tables have 204 and not 205.
 - The ACPI tables give the codec no other pin, so nothing in them enables or selects the microphones.
 
-Recorded on Windows. **Measured**, 2026-11-18, with music playing from the laptop's own speakers:
+Recorded on Windows. **Measured**, 2026-11-18, with music and then synthetic speech played from the laptop's own speakers, and with the owner speaking:
 
-- In exclusive mode, which bypasses the Windows effects, the array gives two different channels, a few samples apart, at about −48 dBFS, and their loudness follows the music (envelope correlation 0.65 with a loopback recording). The microphones work on this unit.
-- In shared mode the stream is digital silence after the first second, with both channels identical, in the default mode and with the raw option. The noise suppression removes music completely. A shared-mode recording of music says nothing about the microphones; record speech, or use exclusive mode.
+- In exclusive mode, which bypasses the Windows effects, the array gives two different channels with a steady noise floor. Music from the speakers arrives at about −48 dBFS, and its loudness follows the music (envelope correlation 0.65 with a loopback recording). A voice at the keyboard arrives at about −33 dBFS. The microphones work on this unit.
+- In shared mode a voice comes through, at −25 to −35 dBFS, but processed: both channels are identical, and the stream is digital silence between phrases. The raw option gives the same, so it is not raw on this endpoint.
+- In shared mode whatever the laptop plays itself is removed: music and synthetic speech both fade to digital silence within a second. That speech goes too points to echo cancellation, not only noise suppression; which component does it was not determined. So a shared-mode recording of the laptop's own sound says nothing about the microphones. Speak into them, or use exclusive mode.
 
 ### On Linux
 
