@@ -76,20 +76,7 @@ Each of these looked like a way to set or read the light. None is. **Read.**
 
 ## Other key events on the same path
 
-The firmware turns eight more sub-events of event `0x04` into codes for the same WMI event, without reading any state. **Read.** Which keys raise them was not tested.
-
-| Sub-event (register `0x04`) | Code sent to Windows |
-|---|---|
-| `0x09` | `0x29` |
-| `0x70` | `0x01` |
-| `0x71` | `0x02` |
-| `0x72` | `0x03` |
-| `0x7A` | `0x2A` |
-| `0x83` | `0x3D` |
-| `0x84` | `0x3E` |
-| `0x85` | `0x3F` |
-
-Lenovo's utility names the events it handles: besides the four backlight states they include Fn lock on and off, the performance-mode key, microphone mute, the camera switch and the touchpad switch. **Read.** Which code is which was not worked out. Under Linux none of these reaches anything, for the same reason as the backlight: nobody answers the controller's interrupt.
+The firmware turns eight more sub-events of event `0x04` into codes for the same WMI event, without reading any state. **Read.** They are the Fn-lock change and the keys that send nothing over HID: microphone mute, airplane mode and the star key. `docs/fn-keys.md` has the table and what was measured. Under Linux none of these reaches anything, for the same reason as the backlight: nobody answers the controller's interrupt.
 
 ## Still to test under Linux
 
