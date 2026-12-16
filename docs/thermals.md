@@ -94,7 +94,8 @@ Under Linux:
 - **Temperatures.** Register `0x0C` is an 8-byte block of temperatures, one byte each, in °C.
   - The firmware's thermal zones TZ39 to TZ43 read bytes 0 to 4.
   - TZ39 throttles all eight CPUs and the GPU. Its passive trip defaults to 64.85 °C, and its critical trip is 99.85 °C.
-  - TZ40 acts on the Wi-Fi, TZ41 on a device `PMBM`, and TZ42 and TZ43 on the GPU. All four are at 94.85 °C, passive and critical.
+  - TZ40 acts on the Wi-Fi, TZ41 on the battery device `PMBM`, and TZ42 and TZ43 on all eight CPUs and the GPU. All four are at 94.85 °C, passive and critical.
+  - TZ43 is also a switch. Two controller events, `0x9E` and `0x9F`, move its passive trip to 0 °C and back, which makes Windows drop the CPUs to 710 MHz during fast charging (`docs/charging.md`).
   - TZ44 and TZ45 read the embedded controller another way, but their `_STA` is 0, so they are disabled.
 - **Fan speed.**
   - A WMI device (`\_SB.I2C6.AMW0`, class `HUAQIN_MFG_DATA_ULONG`, a manufacturing interface from the ODM) exposes the controller's registers `0xB0` to `0xFE` one method each. Its MOF names them; it was decompressed with bmfdec.
@@ -165,7 +166,7 @@ Under Linux:
 Compared with Linux:
 
 - The fan itself is under the controller's control on both. On Windows a mode is set; on Linux the controller runs with mode `0x00`. Under Linux that made no measurable difference to the fan (see above).
-- Windows also throttles CPU and GPU on TZ39 from 49 to 63 °C, depending on mode and power source. Linux has nothing that does this, so under sustained load the case can run hotter than on Windows. **Inferred.**
+- Windows also throttles CPU and GPU on TZ39 from 49 to 63 °C, depending on mode and power source. On the charger, with the trip at 59.85 °C, all-core load reached it in 15 s and took the clock to 2.7 GHz. **Measured** on Windows, on 2026-12-16 (`docs/charging.md`). Linux has nothing that does this, so under sustained load the case can run hotter than on Windows. **Inferred.**
 
 ## What others have done
 

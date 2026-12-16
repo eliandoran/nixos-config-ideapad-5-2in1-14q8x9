@@ -19,7 +19,7 @@ The embedded controller owns the keyboard backlight. On Windows it handles Fn+Sp
 On Windows, in order. **Read** from the ACPI tables unless marked.
 
 1. The embedded controller changes the light by itself. Nothing in the tables or in Lenovo's software writes to it (see [What does not control it](#what-does-not-control-it)), and the on-screen display only ever reports a state the controller already has. That the controller handles the key without help is **inferred** from this. Under Linux it does not handle it (see [Under Linux](#under-linux)), so the controller needs something from the host first, probably from the ACPI firmware at boot. **Inferred.**
-2. The controller raises its interrupt. The tables give it as an edge-triggered, active-low, wake-capable GPIO interrupt on pin `0x140` of the GPIO controller, a number beyond the TLMM's real pins. Which TLMM pin that is has not been established.
+2. The controller raises its interrupt. The tables give it as an edge-triggered, active-low, wake-capable GPIO interrupt on pin `0x140` of the GPIO controller, a number beyond the TLMM's real pins. It stands for TLMM GPIO 66 (`docs/charging.md` has the derivation).
 3. The firmware reads register `0x00`, the pending event (`docs/sensors.md`), and gets `0x04`, which means a key event. It then reads the sub-event from register `0x04` and gets `0x86`.
 4. The handler for `0x86` reads register `0x08` and turns it into one of four codes (table below). It stores the code in register `0x05`, which the firmware uses as a mailbox, and notifies a WMI device (`PNP0C14`, unit `LSK20`).
 5. Windows evaluates that device's event method, which reads the code back from register `0x05`. The code is delivered as the WMI event `LENOVO_UTILITY_EVENT` in `root\WMI`, in its only field, `PressTypeDataVal`.
@@ -99,7 +99,7 @@ UPower finds it as the keyboard backlight (`org.freedesktop.UPower.KbdBacklight`
 
 What is still open:
 
-- **Fn+Space.** If the controller's Fn layer is ever brought up under Linux, Fn+Space changes would go unnoticed by the driver unless it polls or handles the controller's interrupt, which is not in the device tree and whose pin is not known. Handling the interrupt also means reading register `0x00`, which dequeues events, something the driver deliberately does not do.
+- **Fn+Space.** If the controller's Fn layer is ever brought up under Linux, Fn+Space changes would go unnoticed by the driver unless it polls or handles the controller's interrupt, which is on GPIO 66 and not in the device tree. Handling the interrupt also means reading register `0x00`, which dequeues events, something the driver deliberately does not do.
 - **Auto.** What it follows is not known. How it behaves under Linux was not observed.
 - **Suspend.** Whether the controller keeps the state across suspend was not tested.
 

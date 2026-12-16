@@ -111,7 +111,7 @@ So under Linux the controller keeps Fn lock on and does not run its Fn layer: Fn
 
 Nothing is packaged for these keys.
 
-- **The controller's keys** need its events. The interrupt is not in the device tree, its pin is not known, and reading the event register dequeues events, which the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) deliberately never does (`docs/keyboard-backlight.md`). A driver that handled the interrupt could report these codes with mainline's key codes, but only once the controller generates them under Linux.
+- **The controller's keys** need its events. The interrupt is not in the device tree (its pin is TLMM GPIO 66, see `docs/charging.md`), and reading the event register dequeues events, which the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) deliberately never does (`docs/keyboard-backlight.md`). A driver that handled the interrupt could report these codes with mainline's key codes, but only once the controller generates them under Linux.
 - **The keyboard backlight** can be set without the keys, through the driver's LED (`docs/keyboard-backlight.md`).
 
 ## The same state on Windows
@@ -154,6 +154,8 @@ The search the Linux findings called for: every write the firmware can make to t
 
 The controller's interrupt is edge-triggered and active low, and each interrupt reads one event. Under Linux nothing reads events at all. If the controller keeps the line low while an event is unread, an event left behind under Linux stays there through a restart, because a restart does not power the controller down, and Windows then waits for a falling edge that cannot come. That fits the timeline, the missing key events, the posture event that did not arrive, and a sleep making no difference. It does not by itself explain why an unread event would stop Fn lock and Fn+Space, which the controller does on its own; the controller may refuse a function whose event it cannot queue.
 
+Charging is a likely source of such events: on Windows the controller sends `0x9E` and `0x9F` during fast charges, and under Linux nothing reads them. The Windows logs also suggest that those events stopped arriving over the same weeks as the key events, and that they were arriving again on 2026-12-16 (`docs/charging.md`).
+
 The other possibility is a state inside the controller that something done under Linux that evening left behind: the writes to `0x08`, or the reads of every register the tables name, which include the event register, the packet interface and the manufacturing interface's test registers. Those reads were taken to be passive. On a controller whose registers are commands, that is not certain.
 
 ## Next tests
@@ -165,4 +167,4 @@ In this order, because each one decides what the next should be.
 3. **Also read the standby flags**, `i2ctransfer -f -y 2 w1@0x76 0x01 r1`, a plain read. The sleep test above makes them an unlikely cause, but their value under Linux has never been seen.
 4. **If a power-off does not bring it back**, the state is persistent, and the controller needs a reset by Lenovo's procedure. Then the evening's register reads and writes have to be repeated one group at a time to find the one that did it.
 
-If reading events is what keeps the Fn layer alive, the embedded controller driver has to do it: handle the interrupt, whose pin is still not known, or poll.
+If reading events is what keeps the Fn layer alive, the embedded controller driver has to do it: handle the interrupt, on GPIO 66, or poll. The level of that pin also shows, without touching the controller, whether an unread event is holding the line low; `docs/charging.md` has the command.
