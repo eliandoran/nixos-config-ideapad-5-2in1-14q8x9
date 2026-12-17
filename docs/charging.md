@@ -1,8 +1,8 @@
 # Charging: the CPU clock and the battery readings
 
-State on 2026-12-16. Machine: 83GH, BIOS Q1CN32WW, embedded controller firmware 1.32. Everything here was established on Windows 11. Under Linux only the idle level of the controller's interrupt line has been checked (test 3); the rest of the [tests for Linux](#tests-for-linux) are the next step.
+State on 2026-12-17. Machine: 83GH, BIOS Q1CN32WW, embedded controller firmware 1.32. Everything here was established on Windows 11 or read from firmware. The [tests for Linux](#tests-for-linux) are the next step.
 
-Claims are marked **measured** (observed on the machine), **read** (from the live ACPI tables, the Linux source or firmware strings), **reported** (by the owner) or **inferred**.
+Claims are marked **measured** (observed on the machine), **read** (from the live ACPI tables, the controller's firmware, the Linux source or firmware strings), **reported** (by the owner) or **inferred**.
 
 ## Summary
 
@@ -17,7 +17,7 @@ While the battery charges from below about 85 %, Windows drops every CPU core to
 Two findings help elsewhere:
 
 - **The embedded controller's interrupt is TLMM GPIO 66.** It was the missing piece in `docs/fn-keys.md` and `docs/keyboard-backlight.md`. See [The interrupt pin](#the-interrupt-pin).
-- **The controller's charging events may be what disables its Fn layer under Linux.** See [The link to the Fn layer](#the-link-to-the-fn-layer). **Inferred**, and cheap to test.
+- **The controller sends its charging events only in its host mode**, the same switch that runs the Fn layer. Windows started through systemd-boot does not get it, and was not throttled. See [The link to the Fn layer](#the-link-to-the-fn-layer).
 
 ## The clock drop
 
@@ -65,7 +65,18 @@ The log goes back to 2026-09-12 and has 19 engagements and 18 releases. **Measur
 - **On the charger, it usually ends near 80 %.** Most releases without unplugging came at an estimated 78 to 87 %, which matches the owner's "below 85 % or so". The estimates extrapolate from the charge at plug-in and are **inferred**. Today it ended at 75 %.
 - **It depends on the charge at plug-in, and is not certain even then.** Counting sessions on the charger with at least 3 min of use, 13 of the 19 that began below 80 % were throttled, and none of the 15 that began above.
 
-**The condition the controller tests is not known.** These were checked on 2026-12-16:
+**The condition, from the controller's firmware** (1.32; `docs/fn-keys.md` has how it was read). **Read.** With the host mode on, and while a flag that looks like external power is set, the controller regularly multiplies the battery's current by its voltage:
+
+- It sends `0x9E` when the result reaches 79 W or the current reaches 7.0 A.
+- It sends `0x9F` once the result is below 51 W or the current is 5.0 A or less.
+- Only current of one sign counts. With current of the other sign it releases.
+
+The units are **inferred** from the division by a million. The thresholds do not fit the 30 W and 2.2 A measured below, if the gauge is right. Two things may explain that, both **inferred**:
+
+- The sign that counts is negative, which in most battery gauges means discharging. The check would then be a guard against draining the battery hard while on the charger.
+- The gauge's wrong bits can imitate that. A current of 2124 mA was read as −30644 mA ([The battery readings](#the-battery-readings)), which is 30 A of the sign that counts. So the faulty readings may trigger the throttle. It remains open why it then lasts for minutes, since one good reading should release it.
+
+What was ruled in or out by measurement, on 2026-12-16:
 
 | Candidate | Result |
 |---|---|
@@ -131,7 +142,7 @@ Both stops also followed a temperature that had fallen back to 24.9 °C while th
 
 **Inferred.** An I2C line reads 1 when nothing pulls it low. Bits that are only ever lost towards 1, and only at high charge current, suggest that the gauge cannot pull the data line low enough, for example because the charge current lifts its ground. A poor contact in the battery connector would do that, and so would marginal board design. This is one unit: whether other 83GHs do the same is not known, and no report of it was found online.
 
-It may also be what drives the throttle, if the controller reads the same gauge and sees the same errors. Nothing measured confirms or excludes this.
+It may also be what drives the throttle ([When the controller does it](#when-the-controller-does-it)), if the controller reads the same gauge and sees the same errors. Nothing measured confirms or excludes this.
 
 ## The interrupt pin
 
@@ -146,13 +157,17 @@ The 83GH device tree does not mention GPIO 66. On both of those boards GPIO 65 i
 
 ## The link to the Fn layer
 
-`docs/fn-keys.md` records that the controller's Fn layer went dead under Linux on 2026-11-18, stayed dead on Windows, and that its events no longer reached Windows. The throttle depends on the same events, so the log shows when they were getting through. **Measured**:
+The controller sends `0x9E` and `0x9F` only while its host mode is on. That is the mode that also runs the Fn layer, and the BIOS switches it on only for boot entries with a matching name (`docs/fn-keys.md`). **Read.** The Windows logs agree. **Measured**:
 
-- Up to 2026-11-13, 9 of 12 charging sessions begun below 80 % were throttled.
-- From then until 2026-12-15 there were only two such sessions, and neither was throttled: one from 9 % to 99 % and one from 30 % to full, each with over an hour of use.
-- On 2026-12-16 the throttle was back, in 4 of 5 sessions, so events arrive again.
+| Windows started | Charging sessions begun below 80 %, with use | Throttled |
+|---|---|---|
+| from the BIOS, up to 2026-11-13 | 12 | 9 |
+| through systemd-boot, 2026-11-18 to 2026-12-09 | 2 (9 % to 99 %, 30 % to full) | 0 |
+| from the BIOS, 2026-12-16 | 5 | 4 |
 
-Two quiet sessions could be chance. But it fits the idea in `docs/fn-keys.md` that an unread event holds the interrupt line low and blocks everything after it. It also adds a source for such events: under Linux nothing reads the queue, and **every fast charge probably leaves a `0x9E` in it**. **Inferred.** Whether Fn+Space works on Windows now has not been checked.
+TZ43 does not appear in the log at all between 2026-11-13 and 2026-12-16.
+
+So the throttle and the Fn layer come and go together. A Windows started through an entry the BIOS does not recognise has neither.
 
 ## What Linux does with this
 
@@ -185,19 +200,7 @@ In order of value. Test with the battery **below about 70 %** and the charger in
 
    Look for `energy_now` above `energy_full`, `voltage_now` above 13.5 V, or a `temp` of about 249 while the neighbouring readings are near 370. Each read queries the ADSP, as any desktop's battery indicator does.
 
-3. **Is the controller's interrupt line stuck low?** Read the level of GPIO 66 without requesting the pin:
-
-   ```sh
-   sudo grep -w gpio66 /sys/kernel/debug/gpio
-   ```
-
-   **Measured** on 2026-12-17 with the battery full, not charging, while Fn+Space did nothing: the line was high and the queue empty (`docs/fn-keys.md`). The readings during a fast charge are still missing.
-
-   Compare after a cold boot on battery, during a fast charge, and while Fn+Space does nothing. If it goes low during charging and stays low, an unread event is holding it. That would settle the open question in `docs/fn-keys.md` without touching the controller.
-
-4. **If it is low: does draining the queue free the Fn layer?** This is test 2 in `docs/fn-keys.md`. Reading register `0x00` removes one event each time. Note each value: `0x9E` and `0x9F` are the charging events.
-
-5. **Is the fault in the gauge or in the ADSP's link to it?** The controller reports the battery by its own route, in registers the manufacturing interface names (`docs/thermals.md`): `0xC5` remaining energy, `0xC6` voltage, `0xC7` current, `0xC9` temperature, two bytes each. For the voltage:
+3. **Is the fault in the gauge or in the ADSP's link to it?** The controller reports the battery by its own route, in registers the manufacturing interface names (`docs/thermals.md`): `0xC5` remaining energy, `0xC6` voltage, `0xC7` current, `0xC9` temperature, two bytes each. For the voltage:
 
    ```sh
    sudo i2ctransfer -y 2 w1@0x76 0xc6 r2
@@ -205,20 +208,19 @@ In order of value. Test with the battery **below about 70 %** and the charger in
 
    - If these stay sane while the ADSP's values jump, the gauge is fine, and the fault is on the ADSP's side.
    - Units and byte order are not known; compare against a good ADSP reading first.
-   - `docs/fn-keys.md` lists reads of this interface among the things that may have upset the controller. Do this test last, and check Fn+Space before and after.
    - Never write to `0xC0`. It sets the battery mode, which includes ship mode.
 
 ## If a fix is wanted
 
 None of this is written yet.
 
-- **Handling the controller's interrupt.** The overlay in `modules/kernel-fixes/embedded-controller/` could gain `interrupts-extended = <&tlmm 66 IRQ_TYPE_EDGE_FALLING>` with a matching pin state, and the driver a handler that reads `0x00`, then `0x04` for key events. That would reverse the driver's present rule of never reading `0x00`, so run tests 3 and 4 first. The handler should read until the queue is empty, including once at probe, because an edge that came before the driver loaded is lost.
-- **`0x9E` and `0x9F`.** A driver should take these events off the queue and at most log them. **Do not copy the 0 °C trip**: it would bring the Windows fault to Linux.
+- **Handling the controller's interrupt.** The overlay in `modules/kernel-fixes/embedded-controller/` could gain `interrupts-extended = <&tlmm 66 IRQ_TYPE_EDGE_FALLING>` with a matching pin state, and the driver a handler that reads `0x00`, then `0x04` for key events. That would reverse the driver's present rule of never reading `0x00`. The controller does not hold the line low for an unread event: it repeats a short pulse until `0x00` is read, so an event from before the driver loaded is not lost. **Read**, in its firmware.
+- **`0x9E` and `0x9F`.** These appear only if the host mode is turned on (`docs/fn-keys.md`). A driver should then take these events off the queue and at most log them. **Do not copy the 0 °C trip**: it would bring the Windows fault to Linux.
 - **The battery readings.** A filter in `qcom_battmgr` could drop values that are impossible for the pack, but bits 7 to 10 give believable errors, so it would need to compare with the previous reading too. Confirm with test 2 before patching. The proper fix is in the hardware or the ADSP firmware.
 
 ## For the owner
 
-- **On Windows**, unplugging for a few seconds releases the throttle, but it can come back within seconds of plugging in. It stops by itself once the charge current tapers off.
+- **On Windows**, unplugging for a few seconds releases the throttle, but it can come back within seconds of plugging in. It stops by itself once the charge current tapers off. Starting Windows through systemd-boot avoided it in both sessions on record, at the cost of Fn lock, Fn+Space and the F7, F9, F10 and F11 shortcuts.
 - **The gauge errors are worth a hardware check.** Ask for the battery connector to be reseated or inspected, especially under warranty. The sign to show is a sudden 100 % while charging at around 70 %.
 
 ## How this was measured

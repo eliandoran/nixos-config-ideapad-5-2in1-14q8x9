@@ -133,7 +133,7 @@ Under Linux:
     - Two minutes after boot, at a load average of about 1, `0xB9` read 0 and byte 0 read 40 °C.
     - Loading all 8 cores, the fan started within 10 s, at 1515 RPM with byte 0 at 51 °C. It climbed by 250 to 400 RPM per 5 s sample, to 3717 RPM at 72 °C within 45 s, and held there as the temperature fell back.
     - So the steps seen before were probably the speeds the fan settled at, not the only speeds it can run. **Inferred.**
-- **The fan modes make no measurable difference under Linux.** Measured on 2026-11-17, on AC power.
+- **The fan modes make no measurable difference under Linux**, because the controller ignores them there. It looks at `0x07` only in its host mode, which the BIOS does not switch on for a Linux boot entry (`docs/fn-keys.md`). Without it the controller always uses the curve of the performance mode. **Read**, in the controller's firmware. With the host mode on, a value that is none of the three modes counts as balanced. The test that showed it, on 2026-11-17, on AC power:
   - How it was tested: each of Windows' three values was written to `0x07`, as a single I2C write of the register and the value, and read back. Each mode then got the same test: 60 s of all-core load, then 60 s of recovery, sampled every 5 s through the driver.
   - These were the first writes ever made to this controller. None caused a problem.
   - Baseline `0x00` against performance `0x15`, both starting with the fan stopped at 38 °C:
@@ -143,9 +143,7 @@ Under Linux:
     - After the load, the fan was back at 2170 and 2370 RPM respectively.
   - Balanced `0x14` and quiet `0x11` started warm, with the fan already near 2200 RPM. Both also reached about 3730 RPM at 60 s, with peak byte 0 at 73 and 74 °C. Quiet does not cap the fan.
   - The mode does not survive a reboot: it read `0x00` after the system was restarted with `0x15` set.
-  - On this evidence the modes do nothing that a 60 s load shows, under Linux, to the fan curve or to the CPU clock.
-    - On Windows their visible effect is presumably the TZ39 throttling threshold the firmware moves with each mode, which Linux does not use. **Inferred.**
-    - A longer load, or effects on battery, were not tested.
+  - On Windows, started from its own entry, each mode selects its own fan curve (**read**) and moves the TZ39 throttling threshold. What the curves are was not worked out.
 - **Inferred**, and not tested:
   - TZ39 is the case-temperature zone Windows throttles on, the counterpart of the keyboard zone on Qualcomm's reference laptop.
 
@@ -165,7 +163,7 @@ Under Linux:
 
 Compared with Linux:
 
-- The fan itself is under the controller's control on both. On Windows a mode is set; on Linux the controller runs with mode `0x00`. Under Linux that made no measurable difference to the fan (see above).
+- The fan itself is under the controller's control on both. On Windows a mode is set; on Linux the controller runs with mode `0x00`. That is the performance curve, whatever the mode says (see above).
 - Windows also throttles CPU and GPU on TZ39 from 49 to 63 °C, depending on mode and power source. On the charger, with the trip at 59.85 °C, all-core load reached it in 15 s and took the clock to 2.7 GHz. **Measured** on Windows, on 2026-12-16 (`docs/charging.md`). Linux has nothing that does this, so under sustained load the case can run hotter than on Windows. **Inferred.**
 
 ## What others have done

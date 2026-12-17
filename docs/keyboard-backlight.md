@@ -1,24 +1,24 @@
 # Keyboard backlight
 
-State on 2026-11-18. Machine: 83GH, BIOS Q1CN30WW. The event chain was established on Windows 11, the register and the driver under Linux (7.3.4).
+State on 2026-12-17. Machine: 83GH. The event chain was established on Windows 11, the register and the driver under Linux (7.3.4), both with BIOS Q1CN30WW.
 
 Claims are marked **measured** (observed on the machine), **read** (from the firmware's ACPI tables or from Lenovo's Windows software) or **inferred**.
 
 ## Summary
 
-The embedded controller owns the keyboard backlight. On Windows it handles Fn+Space itself and keeps the state in one register. Windows never sets the light: it is only told about a change, so that it can draw the on-screen display.
+The embedded controller owns the keyboard backlight. On Windows it handles Fn+Space itself and keeps the state in one register. Windows never sets the light: it is only told about a change, so that it can draw the on-screen display. This needs the controller's host mode, which the BIOS switches on for Windows' own boot entry (`docs/fn-keys.md`).
 
 - **Fn+Space cycles four states** on Windows: off, auto, low, high, in that order. **Measured.**
 - **The state is in register `0x08`** of the embedded controller at `0x76` (the controller of `docs/thermals.md`). The high nibble is the level, the low nibble the kind of backlight. **Read**, and confirmed under Linux. **Measured.**
 - **No Windows software can set the light.** Not the firmware's WMI methods, not Lenovo's Fn-key service, not Lenovo Vantage. **Read.**
-- **Under Linux, Fn+Space does nothing**: it types a space, and the register does not change. The controller's whole Fn layer is inactive there (`docs/fn-keys.md`). **Measured.**
+- **Under Linux, Fn+Space does nothing**: it types a space, and the register does not change. The controller's whole Fn layer is inactive there. **Measured.** The cause is known: the host mode is off (`docs/fn-keys.md`).
 - **Writing the register sets the light.** With the kernel fixes on, the embedded controller driver exposes it as the LED `ideapad::kbd_backlight`, which UPower and the desktops use. See [Under Linux](#under-linux).
 
 ## What happens on Fn+Space
 
 On Windows, in order. **Read** from the ACPI tables unless marked.
 
-1. The embedded controller changes the light by itself. Nothing in the tables or in Lenovo's software writes to it (see [What does not control it](#what-does-not-control-it)), and the on-screen display only ever reports a state the controller already has. That the controller handles the key without help is **inferred** from this. Under Linux it does not handle it (see [Under Linux](#under-linux)), so the controller needs something from the host first, probably from the ACPI firmware at boot. **Inferred.**
+1. The embedded controller changes the light by itself. Nothing in the tables or in Lenovo's software writes to it (see [What does not control it](#what-does-not-control-it)), and the on-screen display only ever reports a state the controller already has. The controller's own firmware has the code: it moves to the next of the four states, changes the register and queues the event. **Read.** It does so during the Windows logo too, before Windows runs. **Measured.** It only gets there with the host mode on, which the BIOS sets by boot entry (`docs/fn-keys.md`).
 2. The controller raises its interrupt. The tables give it as an edge-triggered, active-low, wake-capable GPIO interrupt on pin `0x140` of the GPIO controller, a number beyond the TLMM's real pins. It stands for TLMM GPIO 66 (`docs/charging.md` has the derivation).
 3. The firmware reads register `0x00`, the pending event (`docs/sensors.md`), and gets `0x04`, which means a key event. It then reads the sub-event from register `0x04` and gets `0x86`.
 4. The handler for `0x86` reads register `0x08` and turns it into one of four codes (table below). It stores the code in register `0x05`, which the firmware uses as a mailbox, and notifies a WMI device (`PNP0C14`, unit `LSK20`).
@@ -77,7 +77,7 @@ Each of these looked like a way to set or read the light. None is. **Read.**
 
 ## Other key events on the same path
 
-The firmware turns eight more sub-events of event `0x04` into codes for the same WMI event, without reading any state. **Read.** They are the Fn-lock change and the keys that send nothing over HID: microphone mute, airplane mode and the star key. `docs/fn-keys.md` has the table and what was measured. Under Linux none of these reaches anything: the controller's Fn layer is inactive there, and nothing answers its interrupt.
+The firmware turns eight more sub-events of event `0x04` into codes for the same WMI event, without reading any state. **Read.** They are the Fn-lock change and the keys that send nothing over HID: microphone mute, airplane mode and the star key. `docs/fn-keys.md` has the table and what was measured. Under Linux none of these reaches anything: the controller's host mode is off there, and nothing answers its interrupt.
 
 ## Under Linux
 
@@ -99,7 +99,7 @@ UPower finds it as the keyboard backlight (`org.freedesktop.UPower.KbdBacklight`
 
 What is still open:
 
-- **Fn+Space.** If the controller's Fn layer is ever brought up under Linux, Fn+Space changes would go unnoticed by the driver unless it polls or handles the controller's interrupt, which is on GPIO 66 and not in the device tree. Handling the interrupt also means reading register `0x00`, which dequeues events, something the driver deliberately does not do.
+- **Fn+Space.** Setting the controller's host mode should make it work (`docs/fn-keys.md`, Tests for Linux). Changes made with it then would go unnoticed by the driver unless it polls or handles the controller's interrupt, which is on GPIO 66 and not in the device tree. Handling the interrupt also means reading register `0x00`, which dequeues events, something the driver deliberately does not do.
 - **Auto.** What it follows is not known. How it behaves under Linux was not observed.
 - **Suspend.** Whether the controller keeps the state across suspend was not tested.
 

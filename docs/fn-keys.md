@@ -1,8 +1,8 @@
 # Fn and top-row keys
 
-State on 2026-11-18. Machine: 83GH, BIOS Q1CN30WW. Established on Windows 11, then checked under Linux 7.3.4 (see [Under Linux](#under-linux)).
+State on 2026-12-17. Machine: 83GH, BIOS Q1CN32WW, embedded controller firmware 1.32. The keys were measured on Windows 11 and under Linux 7.3.4 (see [Under Linux](#under-linux)) with BIOS Q1CN30WW.
 
-Claims are marked **measured** (observed on the machine), **read** (from the firmware's ACPI tables, Lenovo's Windows software or the Linux source) or **inferred**.
+Claims are marked **measured** (observed on the machine), **read** (from the firmware's ACPI tables, the BIOS and controller firmware, Lenovo's Windows software or the Linux source) or **inferred**.
 
 ## Summary
 
@@ -11,7 +11,9 @@ The keyboard reports its special keys in two ways, and under Linux only part of 
 - **Most are ordinary HID keys**: mute, volume, screen brightness, calculator, Print Screen, the navigation keys on Fn and the arrows, and several keys that send a Windows shortcut. **Measured.** Under Linux the media keys and the calculator arrive with no help from this flake. **Measured.**
 - **Three keys send nothing over HID**: microphone mute, airplane mode and the star key. They exist only as events from the embedded controller, the path the keyboard backlight uses (`docs/keyboard-backlight.md`). **Measured.** Under Linux they do nothing. **Measured.**
 - **Fn lock is kept by the controller.** On Windows, Fn+Esc switches the top row between the two sets by itself and reports the change as an event. **Measured.**
-- **Under Linux the controller's Fn layer is inactive.** The top row sends F1 to F12 and needs Fn for the media keys, Fn+Esc does nothing and its LED stays off, and Fn+Space, Fn+F7, Fn+F9, Fn+F10, Fn+F11 and the Print Screen key send no HID report at all. **Measured.** Since that evening it is inactive on Windows too, across restarts and a sleep, so the state is held in the controller and is not something Linux fails to set up at boot (see [The same state on Windows](#the-same-state-on-windows)). **Measured.** The firmware's ACPI tables make no boot-time write to the controller at all. **Read.**
+- **Under Linux the controller's Fn layer is inactive.** The top row sends F1 to F12 and needs Fn for the media keys, Fn+Esc does nothing and its LED stays off, Fn+Space types a space, and Fn+F7, Fn+F9, Fn+F10, Fn+F11 and the Print Screen key send no HID report at all. **Measured.**
+- **The cause is a mode the BIOS switches on by the name of the boot entry.** The controller runs its Fn layer only while bit 0 of its register `0x01` is set. The BIOS sets that bit when it starts a boot entry whose description contains `Windows Boot Manager` or `NVMe`, and for no other. **Read.** An entry called `NixOS` does not match, so everything started through it lacks the Fn layer, Windows included. **Measured.** See [The host mode](#the-host-mode).
+- **Setting that bit from Linux should bring the Fn layer up.** **Inferred**, and not tried yet. See [Tests for Linux](#tests-for-linux).
 - **The event codes are the ones mainline already knows.** On x86 IdeaPads the `ideapad-laptop` driver receives the same WMI event and maps the same codes to keys. **Read.** That driver is bound to ACPI and cannot run here, but its table says what each code should become.
 
 ## How it was measured
@@ -107,27 +109,70 @@ The keyboard behaves as if Fn lock were on, and the controller's own Fn function
 - **Fn+F4 (microphone mute), Fn+F8 (airplane mode) and the star key send nothing**, as on Windows, where they are controller events only.
 - The arrow keys pressed with Fn gave plain arrows in the log; whether Fn was held at that moment was not checked.
 
-So under Linux the controller keeps Fn lock on and does not run its Fn layer: Fn lock, the keyboard backlight and the Windows-shortcut keys are all handled by the controller on Windows, and all are missing here. The HID keys that remain are the ones whose Fn mapping is fixed. This was first read as the controller waiting for a write the ACPI firmware makes at boot. The tables make no such write, and the same state has since been seen on Windows; the sections after this one have both.
+All of this is what the controller's firmware does while its host mode is off (next section).
 
 Nothing is packaged for these keys.
 
-- **The controller's keys** need its events. The interrupt is not in the device tree (its pin is TLMM GPIO 66, see `docs/charging.md`), and reading the event register dequeues events, which the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) deliberately never does (`docs/keyboard-backlight.md`). A driver that handled the interrupt could report these codes with mainline's key codes, but only once the controller generates them under Linux.
+- **The controller's keys** need its events. The interrupt is not in the device tree (its pin is TLMM GPIO 66, see `docs/charging.md`), and reading the event register dequeues events, which the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) deliberately never does (`docs/keyboard-backlight.md`). A driver that handled the interrupt could report these codes with mainline's key codes, but only with the host mode on.
 - **The keyboard backlight** can be set without the keys, through the driver's LED (`docs/keyboard-backlight.md`).
 
-## The same state on Windows
+## The host mode
 
-**Measured** on 2026-11-18, late evening, on Windows 11, unless marked.
+**Read**, unless marked, from the BIOS (both Q1CN30WW and Q1CN32WW) and the controller firmware inside it (1.32). [How the firmware was read](#how-the-firmware-was-read) has the method.
 
-- **The Fn layer worked on Windows that afternoon** (the measurements above), and has been inactive there since the evening's Linux sessions: no Fn lock, no Fn+Space. Windows had been booted at 16:29, and its System log shows each of its three shutdowns after that as a restart (18:12, 22:42, 22:54). How the Linux sessions in between ended was not recorded, so the controller may not have lost power since the afternoon.
-- **No key event arrives.** A subscription to `LENOVO_UTILITY_EVENT` recorded nothing while Fn+Space was pressed.
-- **A sleep does not bring it back.** The display was turned off, which on this machine is Modern Standby: the System log has the entry and, 26 s later, the exit. Fn+Space did nothing before, during or after. The firmware rewrites the controller's standby flags on that path (next section), so those flags are not what holds the Fn layer off.
-- **The posture event does not seem to arrive either.** The firmware removes the touchpad device while the controller reports the screen folded back, and re-checks it only when the controller's posture event is handled. **Read.** With the screen folded into the tablet position for several seconds, the touchpad device stayed present. Whether it normally disappears on Windows has not been observed, so this is weak evidence on its own.
+### Who sets it
 
-So the state is not something Linux fails to set up at boot. It is held in the controller, it survives a restart, and Windows does not clear it by booting or by sleeping.
+1. The BIOS boot manager compares the description of the entry it is about to start with two strings, `Windows Boot Manager` and `NVMe`. A description that contains either one, anywhere and in that spelling, matches. The path of the entry and the file it starts are not looked at.
+2. On a match it signals an event. The BIOS's ACPI driver listens for it and writes `0x01` to register `0x01` of the controller at `0x76`. Its log message calls this "AcpiEnableMode".
+3. Nothing else in the BIOS writes that register. It happens before the entry is started, which is why Fn+Space already works during the Windows logo, before Windows itself runs. **Measured.**
+
+The firmware's own entry for the internal disk has a description that starts with `NVMe:`, so it matches too.
+
+On Windows the bit stays set. The standby code changes only bits 1 and 2 of the register, and the one ACPI write that clears it is the bus region's disconnect handler ([next section](#what-the-tables-write-to-the-controller)).
+
+### What the controller does with it
+
+The controller checks the bit in a periodic loop. Once it has been set for 400 passes in a row, the controller turns its host mode on and queues event `0x0A`. When the bit is clear, the mode goes off at once. How long 400 passes take was not established.
+
+With the mode off:
+
+| Firmware | Seen under Linux |
+|---|---|
+| The top row sends F1 to F12 alone and its special functions with Fn, whatever the Fn lock state. | The same. |
+| Any other key pressed with Fn sends its plain code. | Fn+Space is a space. |
+| The handler for Fn+Esc returns at once. | No Fn lock. |
+| The handlers for F7, F9, F10 and F11 return at once. | These four send nothing. |
+| The microphone-mute and airplane-mode keys still queue their events, with Fn. | Not looked for: nothing reads events there. |
+| The fan follows the performance curve, whatever the mode in register `0x07`. | The fan modes make no difference (`docs/thermals.md`). |
+| No charging events `0x9E` and `0x9F`. | Not tested. On Windows they were absent in such boots (`docs/charging.md`). |
+
+What the right-hand column reports as seen was **measured** before the cause was known.
+
+The Fn lock state itself is bit 3 of register `0x03`: set when the top row has its special functions. The BIOS writes the Hotkey Mode setting there, and Fn+Esc toggles it. The same register holds four other BIOS settings: bit 0 always-on USB, bit 1 USB charging on battery, bit 2 flip to boot, bit 4 the Fool Proof Fn Ctrl setting.
+
+### The boot path decides it
+
+**Measured.** Windows keeps the BIOS's measured-boot log of each start, which names every EFI program the BIOS ran, so past boots can be sorted by path:
+
+| Windows started | Path | Fn layer |
+|---|---|---|
+| 2026-11-18 16:29 | BIOS to Windows | worked |
+| 2026-11-18 22:36 to 2026-12-07, every boot | through systemd-boot | dead when tried, on 2026-11-18 |
+| 2026-12-17 22:48 | BIOS to Windows | worked |
+| 2026-12-17 22:58 | through systemd-boot | dead |
+| 2026-12-17 22:59 | BIOS to Windows | worked |
+
+- The last two are a minute apart, with a restart and no power-off between them. Up to the first boot program their logs are the same.
+- In the systemd-boot menu itself Fn+Space does nothing.
+- The controller holds no lasting state, so a power-off or a controller reset is not needed. A start of Windows from the BIOS boot menu is enough.
+
+### The keyboard light is separate
+
+The light can be on, and can be set through its register, with the Fn layer inactive. **Measured** under Linux: setting it through UPower lit the keyboard while Fn+Space stayed dead. The light going off as Linux starts is the desktop restoring brightness 0. **Inferred**: UPower reported 0 at that point.
 
 ## What the tables write to the controller
 
-The search the Linux findings called for: every write the firmware can make to the controller at `0x76`. **Read**, from the live DSDT. It is the only ACPI table with code; the firmware has no SSDT.
+Every write the ACPI firmware can make to the controller at `0x76`. **Read**, from the live DSDT. It is the only ACPI table with code; the firmware has no SSDT.
 
 | Register | What is written | By | When |
 |---|---|---|---|
@@ -135,79 +180,56 @@ The search the Linux findings called for: every write the firmware can make to t
 | `0x01` | bit 2 set | the same, standby entry | on entering standby |
 | `0x01` | bit 1 cleared | the same, standby exit | on leaving standby |
 | `0x01` | bits 1 and 2 cleared | the same, screen on | when the display turns on |
-| `0x01` | `0x00` | the region handler's `_REG`, on disconnect | when the operating system detaches from the bus region |
+| `0x01` | `0x00`, which also ends the host mode | the region handler's `_REG`, on disconnect | when the operating system detaches from the bus region |
 | `0x05` | the event code | every key-event handler | on each key event (`docs/keyboard-backlight.md`) |
 | `0x07` | the fan mode | `SetSmartFanMode` | only when a driver calls it (`docs/thermals.md`) |
 | `0x10`, `0x12` | a command and its argument | `GetDataByPackage` | only when a driver calls it |
 | `0xB2` to `0xFD` | the caller's argument | the ODM's manufacturing interface | only when a program calls it |
 
-- **Nothing announces the operating system.** There is no `_INI` and no `_OSI` anywhere in the table. `_REG`, on connect, sets a flag the other methods test and asks Windows to re-check the touchpad; it writes nothing to the controller.
-- **The standby notification** is Microsoft's (`_DSM` UUID `11e00d56-ce64-47ce-837b-1f898f9aa461` on the power-management device), functions 3, 4, 7 and 8. Register `0x01` is read before each of these writes, so it holds the host's sleep state as two flags.
+- **Nothing here sets the host mode.** The BIOS does that before the operating system starts. There is no `_INI` and no `_OSI` anywhere in the table. `_REG`, on connect, sets a flag the other methods test and asks Windows to re-check the touchpad; it writes nothing to the controller.
+- **The standby notification** is Microsoft's (`_DSM` UUID `11e00d56-ce64-47ce-837b-1f898f9aa461` on the power-management device), functions 3, 4, 7 and 8. Register `0x01` is read before each of these writes and only the two flags are changed, so the host mode in bit 0 is kept.
 - **On each interrupt** the firmware reads `0x00`, then `0x04` when the event is a key event. Nothing in the tables enables, masks or acknowledges events in any other way.
 - **Write accessors exist for `0x08`, `0x0A`, `0xB8` and `0xD8`** and are never called.
 - **No GPIO carries the host's state.** Two output-only pins are declared (`0x22` and `0x5A`) and no method drives them.
 - **The keyboard has no vendor driver.** It runs on Windows' own HID-over-I2C driver with no filter, and no driver package names it. The keyboard's own ACPI device has only the standard HID descriptor method.
 
-## What may hold the Fn layer off
-
-**Inferred.** Nothing below has been tested.
-
-The controller's interrupt is edge-triggered and active low, and each interrupt reads one event. Under Linux nothing reads events at all. If the controller keeps the line low while an event is unread, an event left behind under Linux stays there through a restart, because a restart does not power the controller down, and Windows then waits for a falling edge that cannot come. That fits the timeline, the missing key events, the posture event that did not arrive, and a sleep making no difference. It does not by itself explain why an unread event would stop Fn lock and Fn+Space, which the controller does on its own; the controller may refuse a function whose event it cannot queue.
-
-Charging is a likely source of such events: on Windows the controller sends `0x9E` and `0x9F` during fast charges, and under Linux nothing reads them. The Windows logs also suggest that those events stopped arriving over the same weeks as the key events, and that they were arriving again on 2026-12-16 (`docs/charging.md`).
-
-**A waiting event is not what holds it off at idle.** **Measured** on 2026-12-17 under Linux 7.3.4, 56 minutes after boot, on external power with the battery full and not charging, with the embedded controller driver loaded:
-
-- Fn+Space typed a space.
-- GPIO 66 read high against the SoC's internal pull-down (`/sys/kernel/debug/gpio`), so the interrupt line was idle.
-- Register `0x00` read `0x00` on the first read: the queue was empty.
-- Register `0x01` read `0x00`: both standby flags clear, the value Windows leaves with the screen on.
-- Register `0x08` read `0x03`, backlight off, where the controller boots into `0x33`. The desktop had set it through the LED.
-
-So the Fn layer can be inactive with nothing queued and the line released. An unread event may still be how it gets into that state; the line has not been watched during a fast charge (`docs/charging.md`).
-
-The other possibility is a state inside the controller that something done under Linux that evening left behind: the writes to `0x08`, or the reads of every register the tables name, which include the event register, the packet interface and the manufacturing interface's test registers. Those reads were taken to be passive. On a controller whose registers are commands, that is not certain.
-
 ## What other owners report
 
 Taken from other projects, not checked on this machine.
 
-- **The boot path decides it, on another 83GH.** Jens Glathe, who owns one, reports that starting Windows directly from the firmware gives a working Fn lock and Fn layer, and that starting it through GRUB kills them, as does booting Linux (jglathe/linux_ms_dev_kit, discussion 37, 2026-09-28). No mechanism is given. The machine measured here starts both systems through systemd-boot, which would fit; how Windows was started on the afternoon the Fn layer worked was not recorded.
-- **A hard reset of the controller repaired the same unit earlier**: battery disabled and unplugged, power button held for 60 s (same discussion, 2026-07-16).
-- **The same report names the internal microphones as gated by the controller** (`docs/audio.md`).
+- **The boot path decides it, on another 83GH.** Jens Glathe, who owns one, reports that starting Windows directly from the firmware gives a working Fn lock and Fn layer, and that starting it through GRUB kills them, as does booting Linux (jglathe/linux_ms_dev_kit, discussion 37, 2026-09-28). The host mode explains this.
+- **A hard reset of the controller was reported to repair the same unit earlier**: battery disabled and unplugged, power button held for 60 s (same discussion, 2026-07-16). Nothing in the host mode needs one.
+- **The same report names the internal microphones as gated by the controller.** The host mode is not that gate: on Windows they recorded in a boot without it (`docs/audio.md`).
 - **On the 83HL**, one owner reports Fn lock stuck on under Linux while Fn with the navigation keys works, and working on Windows; another reports it dead on both (discussion 36, 2026-06). Its controller is a different one (address `0x60`).
 - **No mainline driver fits.** The Qualcomm reference controller's driver (`drivers/platform/arm64/qcom-hamoa-ec.c`, same address `0x76` and GPIO 66) reads events with command `0x05` after enabling them with `0x35`, and reports suspend with `0x23`. None of these match the 83GH's registers as the ACPI tables use them, so the 83GH runs the ODM's own protocol. **Read.** Whether the 83GH answers those commands was not tried.
 
-## The boot path, on this machine
+## Tests for Linux
 
-**Measured** on 2026-12-17, following the other owner's report.
+None of this has been tried.
 
-1. Windows was started from the firmware's boot menu, not through systemd-boot. The keyboard light was off.
-2. Fn+Space worked again: the light came on. The Fn layer had been inactive on Windows since 2026-11-18.
-3. The machine was restarted. In the systemd-boot menu the light was still on.
-4. As Linux started, the light went off. Under Linux, Fn+Space was dead again.
-5. One minute after that boot, register `0x08` read `0x03` (off), register `0x01` read `0x00`, the event queue was empty and GPIO 66 was high.
+1. **Set the bit by hand.** As root, with the bus number checked first (`docs/keyboard-backlight.md`):
 
-So a direct start of Windows brings the Fn layer back, without a power-off and without a controller reset, and it is lost again by the time Linux runs.
+   ```sh
+   i2ctransfer -f -y 2 w1@0x76 0x01 r1        # expect 0x00
+   i2ctransfer -f -y 2 w2@0x76 0x01 0x01      # what the BIOS writes for Windows
+   ```
 
-What is not settled:
+   The first command only reads. The second writes one byte, the same one to the same register as the BIOS. Wait up to half a minute for the 400 passes, then try Fn+Space, Fn+Esc and F7 to F11. Writing `0x00` goes back. Do that before restarting: whether the bit survives a restart from Linux is not known.
+2. **What to watch while it is on.**
+   - The fan changes from the performance curve to the one `0x07` selects, which is balanced if nothing set it. Windows throttles the CPUs by case temperature and Linux does not (`docs/thermals.md`), so watch the temperatures under load. Writing `0x15` to `0x07` selects the performance curve again.
+   - The controller queues events that nothing reads. Its queue holds 16 and is emptied when it overflows. It does not hold the interrupt line low for an unread event: it repeats a short pulse every 20 passes of its loop until register `0x00` is read. So unread events should not stop the keys. **Read.**
+3. **Start through an entry with a matching name.** Rename the BIOS entry for Linux so that it contains `NVMe`, for example `NixOS NVMe`. This needs no kernel change and would also bring the Fn layer back to a Windows started from the systemd-boot menu. It writes a boot entry, so `docs/boot-loader.md` and the safety rules in `CLAUDE.md` apply. Avoid the exact name `Windows Boot Manager`: the BIOS treats an entry with that name specially and can rewrite its path.
 
-- **Where it is lost**: in the boot loader, at the hand-over to the kernel, or through something Linux does. Whether Fn+Space still worked in the systemd-boot menu was not tried.
-- **What turns the light off.** `0x03` is what this flake's driver writes for brightness 0, and GNOME sets the keyboard brightness through UPower when the session starts, so the light going off is probably the desktop and not the controller. **Inferred**, with support: UPower reported brightness 0 at that point, and setting 2 through UPower lit the keyboard, the register reading `0x23`, while Fn+Space stayed dead. **Measured.** So the light and the Fn layer are separate: the light can be on and settable with the Fn layer inactive. When exactly the light went off, at kernel start or at the login screen, was not noted.
-- **What the firmware does differently** for its own Windows entry. Nothing in the variables read (`BootCurrent`, `LastBootCurrent`, `ProtectedBootOptions`, which lists only the firmware's own entries) shows it.
+## If a fix is wanted
 
-## Next tests
+None of this is written yet.
 
-In this order, because each one decides what the next should be. Each starts from a working Fn layer, which a direct start of Windows gives.
+- **The embedded controller driver** (`modules/kernel-fixes/embedded-controller/`) could set bit 0 of `0x01` when it loads and after a resume, clear it on shutdown, and leave the other bits alone. That works whatever the boot entry is called.
+- **The events** need the interrupt on GPIO 66 (`docs/charging.md`) and a read of `0x00` for each one. An event waiting when the driver loads is not lost, because the controller keeps repeating its pulse. That would give the microphone-mute, airplane-mode and star keys, and tell the LED device about Fn+Space.
 
-0. **Restart from Windows into the systemd-boot menu and press Fn+Space there**, before choosing an entry. Alive in the menu means the loader does not kill it and the loss comes later. Dead in the menu means the firmware decided when it started the entry.
-0. **Start Linux with the embedded controller driver kept from loading** (`module_blacklist=ideapad_83gh_ec` added to the kernel command line in the menu) and watch the light and Fn+Space. That separates this flake's driver and the desktop's write from everything else.
-0. **Start Windows from the systemd-boot menu.** The other owner's report says this kills the Fn layer; it has not been tried here on a controller known to be working.
-0. **Start Linux with no boot loader**, from a firmware entry that starts a unified kernel image.
+## How the firmware was read
 
-1. **Power off, then boot Windows.** A full shutdown, not a restart. If Fn+Space works again, a power-off clears the state and a restart does not.
-2. **If it works again: boot Linux from power-off and press Fn+Space before anything else is done to the controller.** Then, as root, read the event register: `i2ctransfer -f -y 2 w1@0x76 0x00 r1` (and `0x04` if it returns 4). The read dequeues one event, which is what Windows does on every interrupt, and writes nothing else. A non-zero value means an event was waiting. Repeat until it returns 0, then try Fn+Space again.
-3. **Also read the standby flags**, `i2ctransfer -f -y 2 w1@0x76 0x01 r1`, a plain read. The sleep test above makes them an unlikely cause, but their value under Linux has never been seen.
-4. **If a power-off does not bring it back**, the state is persistent, and the controller needs a reset by Lenovo's procedure. Then the evening's register reads and writes have to be repeated one group at a time to find the one that did it.
-
-If reading events is what keeps the Fn layer alive, the embedded controller driver has to do it: handle the interrupt, on GPIO 66, or poll. The level of that pin also shows, without touching the controller, whether an unread event is holding the line low; `docs/charging.md` has the command.
+- **The BIOS** is in the Windows driver store: the firmware update package (`q1cn32ww.inf`) holds the whole capsule. Its modules were unpacked with a script and disassembled with Capstone. The boot manager is `SystemBootManagerDxe`, the writer `AcpiPlatform`.
+- **The controller's firmware** is a file in the same capsule, for an ITE IT5508 with an Andes NDS32 core. It was disassembled with the NDS32 code of GNU binutils. A table in it maps each host register to a memory address, which is how the mode bit, the Fn lock and the fan mode were followed.
+- **The boot history** is in `C:\Windows\Logs\MeasuredBoot`, readable without elevation. The log of the running boot is also in the registry (`IntegrityServices`, value `WBCL`).
+- None of these files is in the repository.

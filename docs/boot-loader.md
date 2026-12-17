@@ -1,8 +1,8 @@
 # Boot loader
 
-State on 2026-11-16. Machine: 83GH, Windows 11 as shipped, NixOS installed beside it with systemd-boot.
+State on 2026-12-17. Machine: 83GH, Windows 11 as shipped, NixOS installed beside it with systemd-boot.
 
-This flake does not choose or configure a boot loader; that is the system configuration's job. Two properties of the machine constrain that choice, and one of them breaks a systemd-boot update out of the box.
+This flake does not choose or configure a boot loader; that is the system configuration's job. Three properties of the machine matter for that choice. One breaks a systemd-boot update out of the box, and one disables the Fn layer.
 
 ## The machine
 
@@ -12,6 +12,9 @@ This flake does not choose or configure a boot loader; that is the system config
   - **No boot entry, boot order or other existing variable has been written from Linux here.** So `efibootmgr`, `bootctl install` and `boot.loader.efi.canTouchEfiVariables` are untested, though the owner of another 83GH creates his boot entry with `grub-install` (jglathe/linux_ms_dev_kit, discussion 37, 2025-07-31; taken from that project).
   - An earlier version of this file said that Linux could not write them. What failed then was not recorded.
 - **The firmware boot entry for Linux was made from Windows**: `bcdedit /copy {bootmgr} /d NixOS`, then `bcdedit /set <new id> path \EFI\systemd\systemd-bootaa64.efi`, then `bcdedit /set {fwbootmgr} displayorder <new id> /addlast`. **Measured.**
+- **The name of the boot entry decides whether the Fn layer works.** The BIOS switches the embedded controller into its host mode only for an entry whose description contains `Windows Boot Manager` or `NVMe` (`docs/fn-keys.md`). **Read.** An entry named `NixOS` does not qualify, and neither does anything started from its menu, Windows included. **Measured.**
+  - A name such as `NixOS NVMe` should qualify. **Inferred**, not tried. Do not use exactly `Windows Boot Manager`: the BIOS treats that entry specially and can rewrite its path. **Read.**
+  - The same switch turns on the charging events that make Windows drop the CPU clock (`docs/charging.md`).
 - The EFI system partition (ESP) is Windows' own, and small (256 MB on the unit measured). Sharing it means systemd-boot lives beside Windows' files. One of those is the Windows Boot Manager at the removable-media fallback path, `EFI/BOOT/bootaa64.efi`. It is byte-identical to `EFI/Microsoft/Boot/bootmgfw.efi`. **Measured.**
 - Kernels and initrds do not fit on that ESP for long, so the configuration this was found on keeps them on a separate XBOOTLDR partition mounted at `/boot`, with the ESP at `/efi`. That layout is a choice, not a requirement of the machine.
 
