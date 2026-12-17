@@ -7,6 +7,12 @@ This flake does not choose or configure a boot loader; that is the system config
 ## The machine
 
 - Linux cannot write EFI variables on this machine. **Measured.** So `boot.loader.efi.canTouchEfiVariables` must stay `false`, and a firmware boot entry for Linux has to be created from Windows, not with `efibootmgr` or `bootctl install`. What worked: `bcdedit /copy {bootmgr} /d NixOS`, then `bcdedit /set <new id> path \EFI\systemd\systemd-bootaa64.efi`, then `bcdedit /set {fwbootmgr} displayorder <new id> /addlast`.
+- **That first point is in doubt.** How the failed write was observed was not recorded, and on 2026-12-17, under 7.3.4, a write worked:
+  - The kernel reaches the firmware's variable service through QSEECOM (`qcom_qseecom_uefisecapp`), allowed by the device tree's `lenovo,thinkpad-t14s` fallback compatible. It logs `efivars: Registered efivars operations`, and efivarfs is mounted read-write. **Measured.**
+  - A new one-byte non-volatile variable, `Ideapad83ghWriteTest-5c1f0c4e-7a3b-4d92-9e61-83a40b2d6f17`, was created as root and read back with the value written. **Measured.**
+  - **Whether it survives a restart has not been checked.** If the variable is still there after one, writes persist, and this section and the rule in `CLAUDE.md` need rewriting. Remove it afterwards: `chattr -i` on the file, then `rm`.
+  - The owner of another 83GH creates his boot entry with `grub-install` under Linux (jglathe/linux_ms_dev_kit, discussion 37, 2025-07-31). Taken from that project.
+  - No boot entry or existing variable has been written from Linux here.
 - The EFI system partition (ESP) is Windows' own, and small (256 MB on the unit measured). Sharing it means systemd-boot lives beside Windows' files. One of those is the Windows Boot Manager at the removable-media fallback path, `EFI/BOOT/bootaa64.efi`. It is byte-identical to `EFI/Microsoft/Boot/bootmgfw.efi`. **Measured.**
 - Kernels and initrds do not fit on that ESP for long, so the configuration this was found on keeps them on a separate XBOOTLDR partition mounted at `/boot`, with the ESP at `/efi`. That layout is a choice, not a requirement of the machine.
 
