@@ -253,7 +253,7 @@ The driver handles them when the device tree gives the interrupt, which this fla
 
 - On each interrupt it reads `0x00` until it is empty, and `0x04` for each key event. A sub-event is acted on once per pass, because of the point above.
 - It reports microphone mute, airplane mode and the star key through an input device, `IdeaPad 5 2-in-1 extra keys`, as `KEY_MICMUTE`, `KEY_RFKILL` and `KEY_FAVORITES`, the codes mainline uses for the same events.
-- For Fn+Space (`0x86`) it tells the LED class that the brightness changed. That reaches UPower only on a kernel with `CONFIG_LEDS_BRIGHTNESS_HW_CHANGED`, which the kernel this was tested on does not have. Reading the LED's brightness gives the new value either way.
+- For Fn+Space (`0x86`) it tells the LED class that the brightness changed. That reaches UPower only on a kernel with `CONFIG_LEDS_BRIGHTNESS_HW_CHANGED`, which the kernel fixes turn on. With it the LED has its `brightness_hw_changed` file, and GNOME's keyboard brightness control follows Fn+Space. **Measured** on 2026-12-18. Reading the LED's brightness gives the new value either way.
 - Fn lock events and all others (`0x0A`, the charging events `0x9E` and `0x9F`) are taken off the queue and ignored.
 - Events queued before it binds or during a suspend are dropped, not reported.
 

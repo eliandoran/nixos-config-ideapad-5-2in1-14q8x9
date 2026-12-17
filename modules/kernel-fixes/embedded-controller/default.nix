@@ -15,7 +15,7 @@
 # firmware; setting the mode by hand brought the keys back (docs/fn-keys.md,
 # docs/keyboard-backlight.md).
 #
-# Two parts:
+# Three parts:
 #
 # - A device tree overlay that adds the controller at 0x76 on i2c5, with its
 #   interrupt on TLMM GPIO 66, falling edge, pulled up. The pin was derived
@@ -40,6 +40,8 @@
 #   keys that exist only as events (microphone mute, airplane mode, the star
 #   key) through an input device, and tells the LED class when Fn+Space
 #   changed the backlight (docs/fn-keys.md).
+# - A kernel configuration option, LEDS_BRIGHTNESS_HW_CHANGED, without which
+#   that last report goes nowhere.
 #
 # Tested on 7.3.4 by loading the module: the hwmon readings matched raw reads
 # of the same registers, and each brightness and auto wrote the expected value
@@ -67,6 +69,20 @@ in
 {
   config = lib.mkIf config.hardware.ideapad-83gh.kernel.fixes {
     boot.extraModulePackages = [ driver ];
+
+    # Lets an LED report a brightness change the hardware made by itself. The
+    # driver reports Fn+Space that way, and UPower, and through it the
+    # desktop's keyboard brightness control, learns of it only through the
+    # `brightness_hw_changed` file this option adds. It is off unless a driver
+    # in the kernel selects it, which on arm64 none does, and a module built
+    # out of tree cannot.
+    boot.kernelPatches = [
+      {
+        name = "ideapad-83gh-led-hw-changed";
+        patch = null;
+        structuredExtraConfig.LEDS_BRIGHTNESS_HW_CHANGED = lib.kernel.yes;
+      }
+    ];
 
     hardware.deviceTree.overlays = [
       {

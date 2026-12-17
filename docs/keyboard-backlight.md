@@ -99,7 +99,7 @@ UPower finds it as the keyboard backlight (`org.freedesktop.UPower.KbdBacklight`
 
 What is still open:
 
-- **Fn+Space reaching the desktop.** Fn+Space works once the driver has set the host mode, and the driver tells the LED class about each change (`docs/fn-keys.md`, The events). UPower hears of it only on a kernel with `CONFIG_LEDS_BRIGHTNESS_HW_CHANGED`; without it the desktop's slider does not follow the key.
+- **Fn+Space reaching the desktop.** Fn+Space works once the driver has set the host mode, and the driver tells the LED class about each change (`docs/fn-keys.md`, The events). UPower hears of it only on a kernel with `CONFIG_LEDS_BRIGHTNESS_HW_CHANGED`, which the kernel fixes turn on; without it the desktop's slider does not follow the key. With it GNOME's control follows Fn+Space (**measured**). Auto has no brightness of its own and shows as off.
 - **Auto.** What it follows is not known. How it behaves under Linux was not observed.
 - **Suspend.** Whether the controller keeps the state across suspend was not tested.
 
