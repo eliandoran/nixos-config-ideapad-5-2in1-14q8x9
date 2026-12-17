@@ -17,8 +17,12 @@
 #
 # Two parts:
 #
-# - A device tree overlay that adds the controller at 0x76 on i2c5. The
-#   compatible string is this project's own; no upstream binding exists.
+# - A device tree overlay that adds the controller at 0x76 on i2c5, with its
+#   interrupt on TLMM GPIO 66, falling edge, pulled up. The pin was derived
+#   from the ACPI tables (docs/charging.md) and confirmed by watching it: one
+#   press of an event key gave a train of short low pulses. The pull-up is the
+#   ACPI tables'. The compatible string is this project's own; no upstream
+#   binding exists.
 # - driver/ideapad-83gh-ec.c, built out of tree against
 #   config.boot.kernelPackages. Through hwmon it reports fan1 (RPM, register
 #   0xb9) and five temperatures (bytes 0 to 4 of register 0x0c), labelled with
@@ -32,14 +36,21 @@
 #   measured under Linux, which does not throttle the CPUs by case
 #   temperature (docs/thermals.md). These three are the only registers it
 #   writes.
+#   With the interrupt, it reads the controller's event queue and reports the
+#   keys that exist only as events (microphone mute, airplane mode, the star
+#   key) through an input device, and tells the LED class when Fn+Space
+#   changed the backlight (docs/fn-keys.md).
 #
 # Tested on 7.3.4 by loading the module: the hwmon readings matched raw reads
 # of the same registers, and each brightness and auto wrote the expected value
 # to 0x08 and switched the light. UPower picked the LED up as the keyboard
 # backlight.
 # The host mode was tested the same way: loading set both registers, the
-# controller kept the fan mode, and unloading cleared the mode bit. A boot, a
-# suspend and a shutdown with it are not tested yet.
+# controller kept the fan mode, and unloading cleared the mode bit. After a
+# boot with the driver, Fn lock and Fn+Space worked with nothing set by hand.
+# The events were tested after a rebuild and a boot: one tap of each of the
+# three keys gave one key event, and a held key did not repeat. A suspend and
+# a shutdown are not tested yet.
 #
 # Upstream status: not sent. An upstream driver would need a device tree
 # binding for this controller, and would likely also cover the tablet-mode bit
@@ -68,6 +79,14 @@ in
             compatible = "lenovo,ideapad-5-2in1";
           };
 
+          &tlmm {
+            ec_int_n_default: ec-int-n-state {
+              pins = "gpio66";
+              function = "gpio";
+              bias-pull-up;
+            };
+          };
+
           &i2c5 {
             #address-cells = <1>;
             #size-cells = <0>;
@@ -75,6 +94,12 @@ in
             embedded-controller@76 {
               compatible = "lenovo,ideapad-5-2in1-ec";
               reg = <0x76>;
+
+              /* 2 is IRQ_TYPE_EDGE_FALLING. */
+              interrupts-extended = <&tlmm 66 2>;
+
+              pinctrl-0 = <&ec_int_n_default>;
+              pinctrl-names = "default";
             };
           };
         '';

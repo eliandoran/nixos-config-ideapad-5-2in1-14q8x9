@@ -152,6 +152,7 @@ The tables give the controller's interrupt as pin `0x140` of the GPIO controller
 - Mainline's `qcom,pdc-ranges` in `hamoa.dtsi` puts SPI 728 at PDC pin 142, and `x1e80100_pdc_map` in `pinctrl-x1e80100.c` puts PDC pin 142 at **GPIO 66**. **Read.**
 - **Check:** the same steps for the lid's virtual pin, `0x340`, give SPI 724, PDC pin 138 and GPIO 92, which is the lid's pin as measured in `docs/lid-switch.md`.
 - **Support:** Qualcomm's reference laptop has its controller at the same address `0x76`, with `interrupts-extended = <&tlmm 66 IRQ_TYPE_EDGE_FALLING>` (`x1-crd.dtsi`). The ThinkPad T14s uses GPIO 66 as well. **Read.**
+- **Confirmed** on 2026-12-17 under Linux: with GPIO 66 claimed as an input, one press of an event key gave a train of edges on it (`docs/fn-keys.md`, The events). **Measured.**
 
 The 83GH device tree does not mention GPIO 66. On both of those boards GPIO 65 is the controller's **reset** line, and both reserve it. The 83GH tree does not reserve it. Do not request or drive GPIO 65.
 
@@ -214,8 +215,8 @@ In order of value. Test with the battery **below about 70 %** and the charger in
 
 None of this is written yet.
 
-- **Handling the controller's interrupt.** The overlay in `modules/kernel-fixes/embedded-controller/` could gain `interrupts-extended = <&tlmm 66 IRQ_TYPE_EDGE_FALLING>` with a matching pin state, and the driver a handler that reads `0x00`, then `0x04` for key events. That would reverse the driver's present rule of never reading `0x00`. The controller does not hold the line low for an unread event: it repeats a short pulse until `0x00` is read, so an event from before the driver loaded is not lost. **Read**, in its firmware.
-- **`0x9E` and `0x9F`.** These appear only if the host mode is turned on (`docs/fn-keys.md`). A driver should then take these events off the queue and at most log them. **Do not copy the 0 °C trip**: it would bring the Windows fault to Linux.
+- **Handling the controller's interrupt.** Done in the embedded controller driver, with the interrupt in this flake's overlay (`docs/fn-keys.md`, The events). It reads `0x00` until the queue is empty on each interrupt and once when it binds.
+- **`0x9E` and `0x9F`.** These appear only if the host mode is turned on (`docs/fn-keys.md`). The driver turns it on, takes these events off the queue and ignores them. **Do not copy the 0 °C trip**: it would bring the Windows fault to Linux.
 - **The battery readings.** A filter in `qcom_battmgr` could drop values that are impossible for the pack, but bits 7 to 10 give believable errors, so it would need to compare with the previous reading too. Confirm with test 2 before patching. The proper fix is in the hardware or the ADSP firmware.
 
 ## For the owner

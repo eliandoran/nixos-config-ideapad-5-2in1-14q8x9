@@ -99,7 +99,7 @@ UPower finds it as the keyboard backlight (`org.freedesktop.UPower.KbdBacklight`
 
 What is still open:
 
-- **Fn+Space.** Setting the controller's host mode should make it work (`docs/fn-keys.md`, Tests for Linux). Changes made with it then would go unnoticed by the driver unless it polls or handles the controller's interrupt, which is on GPIO 66 and not in the device tree. Handling the interrupt also means reading register `0x00`, which dequeues events, something the driver deliberately does not do.
+- **Fn+Space reaching the desktop.** Fn+Space works once the driver has set the host mode, and the driver tells the LED class about each change (`docs/fn-keys.md`, The events). UPower hears of it only on a kernel with `CONFIG_LEDS_BRIGHTNESS_HW_CHANGED`; without it the desktop's slider does not follow the key.
 - **Auto.** What it follows is not known. How it behaves under Linux was not observed.
 - **Suspend.** Whether the controller keeps the state across suspend was not tested.
 

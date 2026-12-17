@@ -9,7 +9,7 @@ Claims are marked **measured** (observed on the machine), **read** (from the fir
 The keyboard reports its special keys in two ways, and under Linux only part of one of them works.
 
 - **Most are ordinary HID keys**: mute, volume, screen brightness, calculator, Print Screen, the navigation keys on Fn and the arrows, and several keys that send a Windows shortcut. **Measured.** Under Linux the media keys and the calculator arrive with no help from this flake. **Measured.**
-- **Three keys send nothing over HID**: microphone mute, airplane mode and the star key. They exist only as events from the embedded controller, the path the keyboard backlight uses (`docs/keyboard-backlight.md`). **Measured.** Under Linux they do nothing. **Measured.**
+- **Three keys send nothing over HID**: microphone mute, airplane mode and the star key. They exist only as events from the embedded controller, the path the keyboard backlight uses (`docs/keyboard-backlight.md`). **Measured.** Under Linux they do nothing without the embedded controller driver, which reports them when the kernel fixes are on (see [The events](#the-events)). **Measured.**
 - **Fn lock is kept by the controller.** On Windows, Fn+Esc switches the top row between the two sets by itself and reports the change as an event. **Measured.**
 - **Under Linux the controller's Fn layer is inactive.** The top row sends F1 to F12 and needs Fn for the media keys, Fn+Esc does nothing and its LED stays off, Fn+Space types a space, and Fn+F7, Fn+F9, Fn+F10, Fn+F11 and the Print Screen key send no HID report at all. **Measured.**
 - **The cause is a mode the BIOS switches on by the name of the boot entry.** The controller runs its Fn layer only while bit 0 of its register `0x01` is set. The BIOS sets that bit when it starts a boot entry whose description contains `Windows Boot Manager` or `NVMe`, and for no other. **Read.** An entry called `NixOS` does not match, so everything started through it lacks the Fn layer, Windows included. **Measured.** See [The host mode](#the-host-mode).
@@ -142,7 +142,7 @@ With the mode off:
 | Any other key pressed with Fn sends its plain code. | Fn+Space is a space. |
 | The handler for Fn+Esc returns at once. | No Fn lock. |
 | The handlers for F7, F9, F10 and F11 return at once. | These four send nothing. |
-| The microphone-mute and airplane-mode keys still queue their events, with Fn. | Not looked for: nothing reads events there. |
+| The microphone-mute and airplane-mode keys still queue their events, with Fn. | They do: read by hand with the host mode on. |
 | The fan follows the performance curve, whatever the mode in register `0x07`. | The fan modes make no difference (`docs/thermals.md`). |
 | No charging events `0x9E` and `0x9F`. | Not tested. On Windows they were absent in such boots (`docs/charging.md`). |
 
@@ -237,11 +237,35 @@ With `hardware.ideapad-83gh.kernel.fixes` on, the embedded controller driver (`m
 - It sets bit 0 of `0x01` when it binds and after a resume, and clears it when it unbinds and at shutdown. The other bits are left as they are.
 - It writes `0x15`, the performance mode, to register `0x07` at the same points, so that the fan keeps the curve it has without the host mode (`docs/thermals.md`). Left alone, the controller would switch to balanced.
 
-**Measured** on 2026-12-17 under 7.3.4, by replacing the loaded module: loading set `0x01` to `0x01` and `0x07` to `0x15`, the controller kept `0x15` for the 45 s watched, and unloading cleared bit 0. Not tested yet: a boot with the driver built in to the system, a suspend and resume, a shutdown, and the keys with this build of the driver (they were tried with the bit set by hand).
+**Measured** on 2026-12-17 under 7.3.4, by replacing the loaded module: loading set `0x01` to `0x01` and `0x07` to `0x15`, the controller kept `0x15` for the 45 s watched, and unloading cleared bit 0. A boot with the driver has since been tested (see [The events](#the-events)). Not tested yet: a suspend and resume, and a shutdown.
 
-Not written yet:
+### The events
 
-- **The events** need the interrupt on GPIO 66 (`docs/charging.md`) and a read of `0x00` for each one. An event waiting when the driver loads is not lost, because the controller keeps repeating its pulse. That would give the microphone-mute, airplane-mode and star keys, and tell the LED device about Fn+Space.
+In host mode the controller queues events. **Measured** on 2026-12-17 under 7.3.4, by reading register `0x00` by hand while keys were pressed:
+
+- **The three event keys arrive**: microphone mute as key event `0x04` with sub-event `0x84`, airplane mode with `0x85`, the star key with `0x70`, each within the 50 ms between reads.
+- **Fn lock arrives too** (`0x72` was read after Fn+Esc).
+- **The sub-event register holds only the latest sub-event.** Six key events that had queued up, from Fn+Space and Fn+Esc presses, were read one after the other and all six gave sub-event `0x72`, the last. So events queue and their sub-events do not.
+- **The interrupt line is GPIO 66**, as derived in `docs/charging.md`. With the pin claimed as an input and its edges logged, one press of the microphone-mute key gave eight edges 209 ms apart and then no more. The level, sampled about every 9 ms, never read low even with events waiting, so the pulse is short.
+- **An unread event does not stay.** After those eight pulses the queue was empty when read, 15 s or so later. In the earlier run the six events had waited for less long. How long an event is kept was not measured.
+
+The driver handles them when the device tree gives the interrupt, which this flake's overlay does (GPIO 66, falling edge, pulled up):
+
+- On each interrupt it reads `0x00` until it is empty, and `0x04` for each key event. A sub-event is acted on once per pass, because of the point above.
+- It reports microphone mute, airplane mode and the star key through an input device, `IdeaPad 5 2-in-1 extra keys`, as `KEY_MICMUTE`, `KEY_RFKILL` and `KEY_FAVORITES`, the codes mainline uses for the same events.
+- For Fn+Space (`0x86`) it tells the LED class that the brightness changed. That reaches UPower only on a kernel with `CONFIG_LEDS_BRIGHTNESS_HW_CHANGED`, which the kernel this was tested on does not have. Reading the LED's brightness gives the new value either way.
+- Fn lock events and all others (`0x0A`, the charging events `0x9E` and `0x9F`) are taken off the queue and ignored.
+- Events queued before it binds or during a suspend are dropped, not reported.
+
+**Measured** on 2026-12-18 under 7.3.4, after a rebuild and a boot with the overlay and the driver:
+
+- The driver bound with its interrupt on GPIO 66, and the input device appeared with the three keys.
+- Fn lock and Fn+Space worked from boot, with nothing set by hand.
+- In a guided test, one tap each of the star key, microphone mute and airplane mode gave exactly one key event each (`KEY_FAVORITES`, `KEY_MICMUTE`, `KEY_RFKILL`). The desktop acted on microphone mute and airplane mode.
+- **A held key does not repeat**: the star key and microphone mute, each held for about three seconds, gave one event.
+- The five events took nine interrupts. The extra ones find the queue empty; why the line pulses again was not looked into.
+
+Not tested yet: a suspend and resume, and the shutdown path.
 
 ## How the firmware was read
 
