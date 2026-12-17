@@ -193,7 +193,7 @@ So a direct start of Windows brings the Fn layer back, without a power-off and w
 What is not settled:
 
 - **Where it is lost**: in the boot loader, at the hand-over to the kernel, or through something Linux does. Whether Fn+Space still worked in the systemd-boot menu was not tried.
-- **What turns the light off.** `0x03` is what this flake's driver writes for brightness 0, and GNOME sets the keyboard brightness through UPower when the session starts, so the light going off may be the desktop and not the controller. **Inferred.** When exactly it went off, at kernel start or at the login screen, was not noted.
+- **What turns the light off.** `0x03` is what this flake's driver writes for brightness 0, and GNOME sets the keyboard brightness through UPower when the session starts, so the light going off is probably the desktop and not the controller. **Inferred**, with support: UPower reported brightness 0 at that point, and setting 2 through UPower lit the keyboard, the register reading `0x23`, while Fn+Space stayed dead. **Measured.** So the light and the Fn layer are separate: the light can be on and settable with the Fn layer inactive. When exactly the light went off, at kernel start or at the login screen, was not noted.
 - **What the firmware does differently** for its own Windows entry. Nothing in the variables read (`BootCurrent`, `LastBootCurrent`, `ProtectedBootOptions`, which lists only the firmware's own entries) shows it.
 
 ## Next tests
