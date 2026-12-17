@@ -66,6 +66,21 @@ Do not request TLMM GPIO 192 to 214 from userspace. They are the same pads as LP
 
 Speaker protection: Windows configures the amplifiers' safe operating limits, and Linux does not, so jglathe's wiki warns that these amplifiers can damage the speakers. Mainline's machine driver (`sound/soc/qcom/x1e80100.c`) caps the WSA digital volume at −3 dB and the amplifier gain at 0 dB (`SpkrLeft/SpkrRight PA Volume`, maximum 6), so full volume in the desktop is the capped level. **Read**, and the cap was confirmed with `amixer`. Do not raise these limits.
 
+## Loudness compared with Windows
+
+With the volume at 100% on Linux, the sound is quieter than on Windows (owner's report, by ear). The Windows side was measured on 2026-12-17: the same signal played in shared mode, with Windows' processing, and in exclusive mode, without it, recorded with the internal microphones. The Linux side has not been measured.
+
+| Output | What Windows' processing adds |
+|---|---|
+| Internal speakers | 6 to 8 dB between 300 Hz and 6 kHz on steady tones, little above 6 kHz; 2 to 6 dB on speech. **Measured** |
+| HDMI | Nothing: 7 of 8 readings within 0.6 dB, the eighth too unsteady to use. **Measured** |
+
+Speakers: Dolby's effects are attached to this endpoint. A loopback recording, taken digitally, shows the same gain of about 7 dB on tones from −45 to −15 dBFS, so it is a fixed gain and equalizer curve, not a compressor that lifts quiet passages. Normal speech, peaking at −2 dBFS, came out at full scale with 6 dB more loudness, so peaks are limited. Linux has no such stage, and its full volume is also the −3 dB cap above. **Inferred** to be why the speakers sound quieter on Linux; how the amplifier gain itself compares between the two systems is not known. To match it on Linux, add gain and a limiter in PipeWire, and leave the cap alone: the processing raises the average power into speakers that Linux does not protect.
+
+HDMI: Windows plays at 0 dB with no Dolby effects, so its processing does not explain a difference here. On Linux the UCM profile gives the HDMI device no mixer control (**read**, alsa-ucm-conf 1.2.16.1), so PipeWire should set the volume in software and 100% should be 0 dB too (**inferred**). What is left is the audio graph in the ADSP, on either system: exclusive mode does not bypass it, so a gain there would not have shown.
+
+Compare at 100%. Below that the sliders differ: 50% is −10.5 dB on Windows (**measured**, both outputs) and about −18 dB on PipeWire's cubic scale (calculated).
+
 ## Microphones
 
 The internal microphones record silence on Linux. The DMIC clock reaches its pin, and no microphone answered on any DMIC data line that was tried. Windows records from a different DMIC pair than the device tree sets up: DMIC2 and DMIC3, powered from `MIC BIAS1`. That pair, with that bias on, is silent on Linux as well (see On Linux), so the routing is not what is missing. The bias did reach the codec: read back from the chip during the recording, `MIC BIAS1` was on at 1.8 V and the codec's master analogue bias was on.
@@ -164,3 +179,4 @@ Binding the card loads the audio graph into the ADSP. Under the rules in `CLAUDE
 1. If the speakers are ever silent after boot with a matching UCM profile, check the amplifiers' status. If they are `UNATTACHED`, turn on SoundWire debug messages (`file drivers/soundwire/* +p` in `/proc/dynamic_debug/control`, or `dyndbg` on the kernel command line to cover probe).
 2. Test headphones, the headset microphone and DisplayPort over USB-C (DP0 and DP1).
 3. Microphones (see What is left): the ACPI firmware writes nothing to the embedded controller at boot, and nothing audio-related at any time (`docs/fn-keys.md`, What the tables write to the controller), and the BIOS's one write for Windows is not a microphone gate, so there is no such write to repeat under Linux; ask in discussion 37 what "EC gated" rests on, and whether 83HL microphones work on mainline; look for a microphone enable among the embedded controller's registers. Only then the WCD938x DMIC inputs (an overlay with routes for the codec's DMIC widgets, and the TX macro's SoundWire microphone inputs).
+4. Loudness (see Loudness compared with Windows): play the same test signal at 100% on both systems, over HDMI and on the speakers, and measure it with a phone sound meter in a fixed spot. The internal microphones cannot do it, since they do not work under Linux.
