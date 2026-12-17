@@ -178,11 +178,32 @@ Taken from other projects, not checked on this machine.
 - **On the 83HL**, one owner reports Fn lock stuck on under Linux while Fn with the navigation keys works, and working on Windows; another reports it dead on both (discussion 36, 2026-06). Its controller is a different one (address `0x60`).
 - **No mainline driver fits.** The Qualcomm reference controller's driver (`drivers/platform/arm64/qcom-hamoa-ec.c`, same address `0x76` and GPIO 66) reads events with command `0x05` after enabling them with `0x35`, and reports suspend with `0x23`. None of these match the 83GH's registers as the ACPI tables use them, so the 83GH runs the ODM's own protocol. **Read.** Whether the 83GH answers those commands was not tried.
 
+## The boot path, on this machine
+
+**Measured** on 2026-12-17, following the other owner's report.
+
+1. Windows was started from the firmware's boot menu, not through systemd-boot. The keyboard light was off.
+2. Fn+Space worked again: the light came on. The Fn layer had been inactive on Windows since 2026-11-18.
+3. The machine was restarted. In the systemd-boot menu the light was still on.
+4. As Linux started, the light went off. Under Linux, Fn+Space was dead again.
+5. One minute after that boot, register `0x08` read `0x03` (off), register `0x01` read `0x00`, the event queue was empty and GPIO 66 was high.
+
+So a direct start of Windows brings the Fn layer back, without a power-off and without a controller reset, and it is lost again by the time Linux runs.
+
+What is not settled:
+
+- **Where it is lost**: in the boot loader, at the hand-over to the kernel, or through something Linux does. Whether Fn+Space still worked in the systemd-boot menu was not tried.
+- **What turns the light off.** `0x03` is what this flake's driver writes for brightness 0, and GNOME sets the keyboard brightness through UPower when the session starts, so the light going off may be the desktop and not the controller. **Inferred.** When exactly it went off, at kernel start or at the login screen, was not noted.
+- **What the firmware does differently** for its own Windows entry. Nothing in the variables read (`BootCurrent`, `LastBootCurrent`, `ProtectedBootOptions`, which lists only the firmware's own entries) shows it.
+
 ## Next tests
 
-In this order, because each one decides what the next should be.
+In this order, because each one decides what the next should be. Each starts from a working Fn layer, which a direct start of Windows gives.
 
-0. **Start Windows directly from the firmware's boot menu, not through systemd-boot, and press Fn+Space.** This is the other owner's finding above. If the Fn layer works that way and not through the boot loader, the cause is in the firmware's boot path, and the remaining tests change: the Linux counterpart is a firmware entry that starts a unified kernel image with no boot loader in between.
+0. **Restart from Windows into the systemd-boot menu and press Fn+Space there**, before choosing an entry. Alive in the menu means the loader does not kill it and the loss comes later. Dead in the menu means the firmware decided when it started the entry.
+0. **Start Linux with the embedded controller driver kept from loading** (`module_blacklist=ideapad_83gh_ec` added to the kernel command line in the menu) and watch the light and Fn+Space. That separates this flake's driver and the desktop's write from everything else.
+0. **Start Windows from the systemd-boot menu.** The other owner's report says this kills the Fn layer; it has not been tried here on a controller known to be working.
+0. **Start Linux with no boot loader**, from a firmware entry that starts a unified kernel image.
 
 1. **Power off, then boot Windows.** A full shutdown, not a restart. If Fn+Space works again, a power-off clears the state and a restart does not.
 2. **If it works again: boot Linux from power-off and press Fn+Space before anything else is done to the controller.** Then, as root, read the event register: `i2ctransfer -f -y 2 w1@0x76 0x00 r1` (and `0x04` if it returns 4). The read dequeues one event, which is what Windows does on every interrupt, and writes nothing else. A non-zero value means an event was waiting. Repeat until it returns 0, then try Fn+Space again.

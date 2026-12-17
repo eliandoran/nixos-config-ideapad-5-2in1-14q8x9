@@ -51,7 +51,7 @@ Initrd modules, by purpose:
 Not part of x1e-nixos-config:
 
 - The device tree itself, which is not in mainline, and five more initrd modules that this model needs and upstream's list lacks. Both are in `modules/device-tree.nix`.
-- A boot loader. This flake does not set one. Linux cannot write EFI variables on this machine, and with systemd-boot on the ESP that Windows uses, updates need `boot.loader.systemd-boot.graceful = true` (`docs/boot-loader.md`).
+- A boot loader. This flake does not set one. With systemd-boot on the ESP that Windows uses, updates need `boot.loader.systemd-boot.graceful = true` (`docs/boot-loader.md`).
 
 ## How to check a change to the module
 
