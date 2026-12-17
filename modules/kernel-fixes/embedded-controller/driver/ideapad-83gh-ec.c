@@ -2,11 +2,14 @@
 /*
  * Fan speed and temperatures from the embedded controller of the Lenovo
  * IdeaPad 5 2-in-1 14Q8X9 (83GH), exposed through hwmon, and its keyboard
- * backlight, exposed as an LED class device.
+ * backlight, exposed as an LED class device. The driver also puts the
+ * controller in its host mode, without which the Fn layer of the keyboard is
+ * dead.
  *
  * The controller sits at 0x76 on the I2C bus the device tree calls i2c5. Its
  * register map is read from the firmware's ACPI tables (docs/thermals.md,
- * docs/keyboard-backlight.md):
+ * docs/keyboard-backlight.md) and from the controller's firmware
+ * (docs/fn-keys.md):
  *
  *   0x0c  8 bytes, one temperature per byte, in degrees Celsius. The firmware's
  *         thermal zones TZ39 to TZ43 read bytes 0 to 4.
@@ -14,27 +17,53 @@
  *   0x08  1 byte, the keyboard backlight. The low nibble is the kind of
  *         backlight (3 on this machine: off, low, high and auto), the high
  *         nibble the state: 0 off, 1 low, 2 high, 3 auto.
+ *   0x01  1 byte of flags from the host. Bit 0 is the host mode: only while it
+ *         is set does the controller run its Fn layer (Fn lock, Fn+Space, the
+ *         shortcut keys on F7 and F9 to F11). The BIOS sets it before it
+ *         starts a boot entry whose name looks like Windows', and for no
+ *         other, so under Linux it is clear (docs/fn-keys.md). Bits 1 and 2
+ *         are standby flags, which this driver leaves as they are.
+ *   0x07  1 byte, the fan mode, which the controller obeys only in its host
+ *         mode: 0x11 quiet, 0x14 balanced, 0x15 performance. Out of host mode
+ *         it always runs the performance curve (docs/thermals.md).
  *
  * A read is one I2C transfer: the register number is written, then the value
  * is read with a repeated start. That is what the ACPI tables describe, and
  * what was measured under Linux with i2ctransfer. A write is the register
  * number followed by the value.
  *
- * The only register the driver writes is 0x08. Each of its four states was
- * written under Linux and switched the light as expected (measured). The
- * driver never touches 0x00, the event queue, where a read dequeues an event.
+ * The driver writes three registers. 0x08: each of its four states was written
+ * under Linux and switched the light as expected (measured). 0x01: it sets the
+ * host mode when it binds and after a resume, and clears it when it unbinds
+ * and at shutdown; setting it by hand brought Fn+Space and Fn lock back
+ * (measured). 0x07: with the host mode it selects the performance mode, so
+ * that the fan keeps the curve it had without the host mode; Linux does not
+ * throttle the CPUs by case temperature as Windows does, and what the other
+ * curves do under Linux has not been measured.
+ *
+ * The driver never touches 0x00, the event queue, where a read dequeues an
+ * event. In host mode the controller queues events that nothing reads; it
+ * drops them when the queue overflows and does not hold its interrupt line
+ * for them (read in its firmware, docs/fn-keys.md).
  */
 
+#include <linux/bits.h>
 #include <linux/err.h>
 #include <linux/hwmon.h>
 #include <linux/i2c.h>
 #include <linux/leds.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/pm.h>
 
 #define EC_REG_TEMPS		0x0c
 #define EC_TEMPS_LEN		8
 #define EC_REG_FAN1		0xb9
+
+#define EC_REG_HOST		0x01
+#define EC_HOST_MODE		BIT(0)
+#define EC_REG_FAN_MODE		0x07
+#define EC_FAN_MODE_PERFORMANCE	0x15
 
 #define EC_REG_KBD_LIGHT	0x08
 #define EC_KBD_KIND_MASK	0x0f
@@ -236,6 +265,50 @@ static int ideapad_ec_kbd_probe(struct i2c_client *client)
 	return devm_led_classdev_register(&client->dev, &kbd->led);
 }
 
+/*
+ * Sets or clears the host mode and leaves the other bits of the register, the
+ * standby flags, as they are.
+ */
+static int ideapad_ec_host_mode(struct i2c_client *client, bool on)
+{
+	int ret = i2c_smbus_read_byte_data(client, EC_REG_HOST);
+
+	if (ret < 0)
+		return ret;
+	ret = on ? ret | EC_HOST_MODE : ret & ~EC_HOST_MODE;
+	return i2c_smbus_write_byte_data(client, EC_REG_HOST, ret);
+}
+
+/*
+ * The controller takes up the host mode a while after the bit is set, not at
+ * once. The fan mode is written right away all the same: the controller keeps
+ * a valid mode that is already there (measured).
+ */
+static int ideapad_ec_host_enter(struct i2c_client *client)
+{
+	int ret = ideapad_ec_host_mode(client, true);
+
+	if (ret)
+		return ret;
+	return i2c_smbus_write_byte_data(client, EC_REG_FAN_MODE,
+					 EC_FAN_MODE_PERFORMANCE);
+}
+
+static void ideapad_ec_host_leave(struct i2c_client *client)
+{
+	int ret = ideapad_ec_host_mode(client, false);
+
+	if (ret)
+		dev_warn(&client->dev, "leaving the host mode failed: %d\n", ret);
+}
+
+static int ideapad_ec_resume(struct device *dev)
+{
+	return ideapad_ec_host_enter(to_i2c_client(dev));
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(ideapad_ec_pm_ops, NULL, ideapad_ec_resume);
+
 static int ideapad_ec_probe(struct i2c_client *client)
 {
 	struct device *hwmon;
@@ -260,7 +333,15 @@ static int ideapad_ec_probe(struct i2c_client *client)
 	if (IS_ERR(hwmon))
 		return PTR_ERR(hwmon);
 
-	return ideapad_ec_kbd_probe(client);
+	ret = ideapad_ec_kbd_probe(client);
+	if (ret)
+		return ret;
+
+	/* Last, so that a failed probe does not leave the mode on. */
+	ret = ideapad_ec_host_enter(client);
+	if (ret)
+		dev_warn(&client->dev, "entering the host mode failed: %d\n", ret);
+	return 0;
 }
 
 static const struct of_device_id ideapad_ec_of_match[] = {
@@ -279,11 +360,14 @@ static struct i2c_driver ideapad_ec_driver = {
 	.driver = {
 		.name = "ideapad-83gh-ec",
 		.of_match_table = ideapad_ec_of_match,
+		.pm = pm_sleep_ptr(&ideapad_ec_pm_ops),
 	},
 	.probe = ideapad_ec_probe,
+	.remove = ideapad_ec_host_leave,
+	.shutdown = ideapad_ec_host_leave,
 	.id_table = ideapad_ec_id,
 };
 module_i2c_driver(ideapad_ec_driver);
 
-MODULE_DESCRIPTION("Lenovo IdeaPad 5 2-in-1 (83GH) embedded controller: fan, temperatures, keyboard backlight");
+MODULE_DESCRIPTION("Lenovo IdeaPad 5 2-in-1 (83GH) embedded controller: fan, temperatures, keyboard backlight, host mode");
 MODULE_LICENSE("GPL");

@@ -13,7 +13,7 @@ The keyboard reports its special keys in two ways, and under Linux only part of 
 - **Fn lock is kept by the controller.** On Windows, Fn+Esc switches the top row between the two sets by itself and reports the change as an event. **Measured.**
 - **Under Linux the controller's Fn layer is inactive.** The top row sends F1 to F12 and needs Fn for the media keys, Fn+Esc does nothing and its LED stays off, Fn+Space types a space, and Fn+F7, Fn+F9, Fn+F10, Fn+F11 and the Print Screen key send no HID report at all. **Measured.**
 - **The cause is a mode the BIOS switches on by the name of the boot entry.** The controller runs its Fn layer only while bit 0 of its register `0x01` is set. The BIOS sets that bit when it starts a boot entry whose description contains `Windows Boot Manager` or `NVMe`, and for no other. **Read.** An entry called `NixOS` does not match, so everything started through it lacks the Fn layer, Windows included. **Measured.** See [The host mode](#the-host-mode).
-- **Setting that bit from Linux should bring the Fn layer up.** **Inferred**, and not tried yet. See [Tests for Linux](#tests-for-linux).
+- **Setting that bit from Linux brings the Fn layer up.** **Measured**: Fn+Space and Fn lock work. With the kernel fixes on, the embedded controller driver sets it. Without them, under Linux the Fn layer stays inactive. See [Tests for Linux](#tests-for-linux) and [The fix](#the-fix).
 - **The event codes are the ones mainline already knows.** On x86 IdeaPads the `ideapad-laptop` driver receives the same WMI event and maps the same codes to keys. **Read.** That driver is bound to ACPI and cannot run here, but its table says what each code should become.
 
 ## How it was measured
@@ -205,7 +205,17 @@ Taken from other projects, not checked on this machine.
 
 ## Tests for Linux
 
-None of this has been tried.
+The first has been done, and it works. **Measured** on 2026-12-17 under 7.3.4, started through systemd-boot, with the embedded controller driver loaded:
+
+- Register `0x01` read `0x00`. `0x01` was written to it and read back.
+- **Fn+Space cycled the keyboard light, and Fn+Esc toggled Fn lock**, switching the top row between the two sets. F7 sent its display-switching shortcut. The other keys were not tried.
+- Register `0x07`, the fan mode, went from `0x00` to `0x14` within half a minute, without being written.
+- No event was read from register `0x00` in the 25 s after the write, and GPIO 66 stayed high. The expected `0x0A` was not seen.
+- **The bit does not survive a forced power-off**: after one, the register read `0x00` again and the write had to be repeated.
+
+The display froze on a blue screen during that session, while F7 was used to switch between an external monitor only and the extended desktop. F7 only sends the shortcut, so this is taken to be a fault in the display path, which has frozen on a blue screen before for another reason (`docs/video.md`), and not the embedded controller. **Inferred**; not reproduced, and the kernel log of that boot shows no display error.
+
+The others have not been tried.
 
 1. **Set the bit by hand.** As root, with the bus number checked first (`docs/keyboard-backlight.md`):
 
@@ -220,11 +230,17 @@ None of this has been tried.
    - The controller queues events that nothing reads. Its queue holds 16 and is emptied when it overflows. It does not hold the interrupt line low for an unread event: it repeats a short pulse every 20 passes of its loop until register `0x00` is read. So unread events should not stop the keys. **Read.**
 3. **Start through an entry with a matching name.** Rename the BIOS entry for Linux so that it contains `NVMe`, for example `NixOS NVMe`. This needs no kernel change and would also bring the Fn layer back to a Windows started from the systemd-boot menu. It writes a boot entry, so `docs/boot-loader.md` and the safety rules in `CLAUDE.md` apply. Avoid the exact name `Windows Boot Manager`: the BIOS treats an entry with that name specially and can rewrite its path.
 
-## If a fix is wanted
+## The fix
 
-None of this is written yet.
+With `hardware.ideapad-83gh.kernel.fixes` on, the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) keeps the controller in its host mode, whatever the boot entry is called:
 
-- **The embedded controller driver** (`modules/kernel-fixes/embedded-controller/`) could set bit 0 of `0x01` when it loads and after a resume, clear it on shutdown, and leave the other bits alone. That works whatever the boot entry is called.
+- It sets bit 0 of `0x01` when it binds and after a resume, and clears it when it unbinds and at shutdown. The other bits are left as they are.
+- It writes `0x15`, the performance mode, to register `0x07` at the same points, so that the fan keeps the curve it has without the host mode (`docs/thermals.md`). Left alone, the controller would switch to balanced.
+
+**Measured** on 2026-12-17 under 7.3.4, by replacing the loaded module: loading set `0x01` to `0x01` and `0x07` to `0x15`, the controller kept `0x15` for the 45 s watched, and unloading cleared bit 0. Not tested yet: a boot with the driver built in to the system, a suspend and resume, a shutdown, and the keys with this build of the driver (they were tried with the bit set by hand).
+
+Not written yet:
+
 - **The events** need the interrupt on GPIO 66 (`docs/charging.md`) and a read of `0x00` for each one. An event waiting when the driver loads is not lost, because the controller keeps repeating its pulse. That would give the microphone-mute, airplane-mode and star keys, and tell the LED device about Fn+Space.
 
 ## How the firmware was read

@@ -11,7 +11,7 @@ The embedded controller owns the keyboard backlight. On Windows it handles Fn+Sp
 - **Fn+Space cycles four states** on Windows: off, auto, low, high, in that order. **Measured.**
 - **The state is in register `0x08`** of the embedded controller at `0x76` (the controller of `docs/thermals.md`). The high nibble is the level, the low nibble the kind of backlight. **Read**, and confirmed under Linux. **Measured.**
 - **No Windows software can set the light.** Not the firmware's WMI methods, not Lenovo's Fn-key service, not Lenovo Vantage. **Read.**
-- **Under Linux, Fn+Space does nothing**: it types a space, and the register does not change. The controller's whole Fn layer is inactive there. **Measured.** The cause is known: the host mode is off (`docs/fn-keys.md`).
+- **Under Linux, Fn+Space does nothing unless the host mode is set**, which the embedded controller driver does when the kernel fixes are on (`docs/fn-keys.md`). Without it, it types a space, and the register does not change. The controller's whole Fn layer is inactive there. **Measured.** The cause is known: the host mode is off (`docs/fn-keys.md`).
 - **Writing the register sets the light.** With the kernel fixes on, the embedded controller driver exposes it as the LED `ideapad::kbd_backlight`, which UPower and the desktops use. See [Under Linux](#under-linux).
 
 ## What happens on Fn+Space

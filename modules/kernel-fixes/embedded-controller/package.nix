@@ -26,7 +26,7 @@ stdenv.mkDerivation {
   installTargets = [ "modules_install" ];
 
   meta = {
-    description = "Fan speed and temperatures from the IdeaPad 5 2-in-1 (83GH) embedded controller";
+    description = "Fan speed, temperatures, keyboard backlight and host mode of the IdeaPad 5 2-in-1 (83GH) embedded controller";
     license = lib.licenses.gpl2Only;
     platforms = [ "aarch64-linux" ];
   };

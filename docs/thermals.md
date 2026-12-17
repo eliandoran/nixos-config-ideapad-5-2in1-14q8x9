@@ -73,7 +73,7 @@ Under Linux:
 - **`hardware.ideapad-83gh.kernel.fixes`** changes that, with the rest of the kernel fixes (`modules/kernel-fixes/embedded-controller/`):
   - A device tree overlay adds the embedded controller at `0x76` on `i2c5`, with this project's own compatible, `lenovo,ideapad-5-2in1-ec`.
   - A driver, `ideapad-83gh-ec`, built out of tree, binds to it. Through hwmon it reports `fan1_input` (register `0xB9`) and `temp1` to `temp5` (bytes 0 to 4 of `0x0C`), labelled `tz39` to `tz43` after the ACPI zone that reads each. It also runs the keyboard backlight (`docs/keyboard-backlight.md`).
-  - The only register the driver writes is the keyboard backlight's, `0x08`. It never touches `0x07` or the fan registers, and never reads `0x00`.
+  - The driver writes three registers: the keyboard backlight's, `0x08`; the host mode in `0x01`, which the Fn layer needs (`docs/fn-keys.md`); and with it the fan mode `0x07`, set to performance (`0x15`) so that the fan keeps the curve it has without the host mode. It never touches the other fan registers, and never reads `0x00`.
   - Byte 6 of the block is left out because no thermal zone reads it.
   - Tested on 7.3.4:
     - The module was loaded and bound at `0x76` by hand, on the running system.
