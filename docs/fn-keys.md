@@ -156,11 +156,33 @@ The controller's interrupt is edge-triggered and active low, and each interrupt 
 
 Charging is a likely source of such events: on Windows the controller sends `0x9E` and `0x9F` during fast charges, and under Linux nothing reads them. The Windows logs also suggest that those events stopped arriving over the same weeks as the key events, and that they were arriving again on 2026-12-16 (`docs/charging.md`).
 
+**A waiting event is not what holds it off at idle.** **Measured** on 2026-12-17 under Linux 7.3.4, 56 minutes after boot, on external power with the battery full and not charging, with the embedded controller driver loaded:
+
+- Fn+Space typed a space.
+- GPIO 66 read high against the SoC's internal pull-down (`/sys/kernel/debug/gpio`), so the interrupt line was idle.
+- Register `0x00` read `0x00` on the first read: the queue was empty.
+- Register `0x01` read `0x00`: both standby flags clear, the value Windows leaves with the screen on.
+- Register `0x08` read `0x03`, backlight off, where the controller boots into `0x33`. The desktop had set it through the LED.
+
+So the Fn layer can be inactive with nothing queued and the line released. An unread event may still be how it gets into that state; the line has not been watched during a fast charge (`docs/charging.md`).
+
 The other possibility is a state inside the controller that something done under Linux that evening left behind: the writes to `0x08`, or the reads of every register the tables name, which include the event register, the packet interface and the manufacturing interface's test registers. Those reads were taken to be passive. On a controller whose registers are commands, that is not certain.
+
+## What other owners report
+
+Taken from other projects, not checked on this machine.
+
+- **The boot path decides it, on another 83GH.** Jens Glathe, who owns one, reports that starting Windows directly from the firmware gives a working Fn lock and Fn layer, and that starting it through GRUB kills them, as does booting Linux (jglathe/linux_ms_dev_kit, discussion 37, 2026-09-28). No mechanism is given. The machine measured here starts both systems through systemd-boot, which would fit; how Windows was started on the afternoon the Fn layer worked was not recorded.
+- **A hard reset of the controller repaired the same unit earlier**: battery disabled and unplugged, power button held for 60 s (same discussion, 2026-07-16).
+- **The same report names the internal microphones as gated by the controller** (`docs/audio.md`).
+- **On the 83HL**, one owner reports Fn lock stuck on under Linux while Fn with the navigation keys works, and working on Windows; another reports it dead on both (discussion 36, 2026-06). Its controller is a different one (address `0x60`).
+- **No mainline driver fits.** The Qualcomm reference controller's driver (`drivers/platform/arm64/qcom-hamoa-ec.c`, same address `0x76` and GPIO 66) reads events with command `0x05` after enabling them with `0x35`, and reports suspend with `0x23`. None of these match the 83GH's registers as the ACPI tables use them, so the 83GH runs the ODM's own protocol. **Read.** Whether the 83GH answers those commands was not tried.
 
 ## Next tests
 
 In this order, because each one decides what the next should be.
+
+0. **Start Windows directly from the firmware's boot menu, not through systemd-boot, and press Fn+Space.** This is the other owner's finding above. If the Fn layer works that way and not through the boot loader, the cause is in the firmware's boot path, and the remaining tests change: the Linux counterpart is a firmware entry that starts a unified kernel image with no boot loader in between.
 
 1. **Power off, then boot Windows.** A full shutdown, not a restart. If Fn+Space works again, a power-off clears the state and a restart does not.
 2. **If it works again: boot Linux from power-off and press Fn+Space before anything else is done to the controller.** Then, as root, read the event register: `i2ctransfer -f -y 2 w1@0x76 0x00 r1` (and `0x04` if it returns 4). The read dequeues one event, which is what Windows does on every interrupt, and writes nothing else. A non-zero value means an event was waiting. Repeat until it returns 0, then try Fn+Space again.

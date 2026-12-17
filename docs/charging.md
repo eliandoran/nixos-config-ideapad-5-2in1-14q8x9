@@ -1,6 +1,6 @@
 # Charging: the CPU clock and the battery readings
 
-State on 2026-12-16. Machine: 83GH, BIOS Q1CN32WW, embedded controller firmware 1.32. Everything here was established on Windows 11. **Nothing has been checked under Linux yet**; the [tests for Linux](#tests-for-linux) are the next step.
+State on 2026-12-16. Machine: 83GH, BIOS Q1CN32WW, embedded controller firmware 1.32. Everything here was established on Windows 11. Under Linux only the idle level of the controller's interrupt line has been checked (test 3); the rest of the [tests for Linux](#tests-for-linux) are the next step.
 
 Claims are marked **measured** (observed on the machine), **read** (from the live ACPI tables, the Linux source or firmware strings), **reported** (by the owner) or **inferred**.
 
@@ -190,6 +190,8 @@ In order of value. Test with the battery **below about 70 %** and the charger in
    ```sh
    sudo grep -w gpio66 /sys/kernel/debug/gpio
    ```
+
+   **Measured** on 2026-12-17 with the battery full, not charging, while Fn+Space did nothing: the line was high and the queue empty (`docs/fn-keys.md`). The readings during a fast charge are still missing.
 
    Compare after a cold boot on battery, during a fast charge, and while Fn+Space does nothing. If it goes low during charging and stays low, an unread event is holding it. That would settle the open question in `docs/fn-keys.md` without touching the controller.
 
