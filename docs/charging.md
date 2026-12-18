@@ -1,6 +1,6 @@
 # Charging: the CPU clock and the battery readings
 
-State on 2026-12-17. Machine: 83GH, BIOS Q1CN32WW, embedded controller firmware 1.32. Everything here was established on Windows 11 or read from firmware. The [tests for Linux](#tests-for-linux) are the next step.
+State on 2026-12-18. Machine: 83GH, BIOS Q1CN32WW, embedded controller firmware 1.32. Most of this was established on Windows 11 or read from firmware. Under Linux only the corrupted battery reading has been seen so far ([Seen under Linux](#seen-under-linux)). The other [tests for Linux](#tests-for-linux) are still to do.
 
 Claims are marked **measured** (observed on the machine), **read** (from the live ACPI tables, the controller's firmware, the Linux source or firmware strings), **reported** (by the owner) or **inferred**.
 
@@ -12,7 +12,7 @@ While the battery charges from below about 85 %, Windows drops every CPU core to
    - The controller raises event `0x9E`. The firmware answers by setting the passive trip point of thermal zone TZ43 to 0 °C. No real temperature is below that, so Windows throttles the CPUs and the GPU to the floor and keeps them there until the controller sends `0x9F`. The handlers are **read**, the throttling **measured**.
    - It is not heat, and it is not the charger running out of power. **Measured.**
    - Linux has no ACPI here and nothing handles the controller's events, so this path cannot slow Linux. **Inferred.** Whether the clock drops under Linux for another reason is not known.
-2. **The battery gauge's readings arrive corrupted during fast charging.** Single bits read 1 that should be 0: 45.5 V for 12.8 V, 367 Wh for 40 Wh, 50 °C for 37 °C. **Measured.** The values come from the ADSP, which serves Linux too, and the kernel driver passes them on unchecked (**read**), so Linux probably shows them as well. **Inferred.**
+2. **The battery gauge's readings arrive corrupted during fast charging.** Single bits read 1 that should be 0: 45.5 V for 12.8 V, 367 Wh for 40 Wh, 50 °C for 37 °C. **Measured.** The values come from the ADSP, which serves Linux too, and the kernel driver passes them on unchecked (**read**). Linux shows them as well: 678 % on 2026-12-18. **Measured.**
 
 Two findings help elsewhere:
 
@@ -175,7 +175,20 @@ So the throttle and the Fn layer come and go together. A Windows started through
 - **The throttle.** There is no ACPI, no TZ43 and no handler for `0x9E`. `docs/thermals.md` has no Linux zone bound to the CPUs. If the clock does drop under Linux, the cause is elsewhere:
   - the firmware's own limits, which reach Linux as SCMI limit notifications and lower `scaling_max_freq`;
   - the ADSP, whose charging firmware has a component that works out CPU and GPU power budgets from the charger, the battery and the system load. **Read**, from its strings; whether it acts on this machine is not known.
-- **The readings.** `qcom_battmgr` has no plausibility checks. **Read**, in mainline. `energy_now`, `voltage_now`, `power_now` and `temp` are passed through, and `capacity` is computed as 100 × remaining / full, so a set bit 15 would show about 695 %. Desktops and UPower would see that.
+- **The readings.** `qcom_battmgr` has no plausibility checks. **Read**, in mainline. `energy_now`, `voltage_now`, `power_now` and `temp` are passed through. The battery has no `capacity` file on this machine. UPower computes the percentage as 100 × `energy_now` / `energy_full` and hands it to the desktop without clamping it. **Measured.**
+
+### Seen under Linux
+
+On 2026-12-18 at 21:36, while charging at 41 W from a USB PD charger, UPower and GNOME showed **678 %** (677.726). **Measured.** The sysfs values:
+
+| Value | Read | Comment |
+|---|---|---|
+| `energy_now` | 366040000 µWh | 36604 × 10 mWh, `0x8EFC`. With bit 15 cleared: 38360 mWh, 71 % of `energy_full` (54010 mWh) |
+| `voltage_now` | 12547000 µV | plausible |
+| `power_now` | 41204000 µW | plausible |
+| `temp` | 304 (30.4 °C) | plausible |
+
+This is the same bit 15 as on Windows ([What goes wrong](#what-goes-wrong)). After that, all four values stayed identical for at least 40 s of reads every 5 s, so updates had stopped too. **Measured.** Nobody checked whether the CPU clock dropped at the same time.
 
 ## Tests for Linux
 
@@ -195,7 +208,7 @@ In order of value. Test with the battery **below about 70 %** and the charger in
    ```sh
    cd /sys/class/power_supply/qcom-battmgr-bat
    while sleep 5; do
-     echo "$(date +%T) $(cat status capacity energy_now voltage_now power_now temp | tr '\n' ' ')"
+     echo "$(date +%T) $(cat status energy_now energy_full voltage_now power_now temp | tr '\n' ' ')"
    done | tee ~/battery.log
    ```
 
@@ -217,7 +230,7 @@ None of this is written yet.
 
 - **Handling the controller's interrupt.** Done in the embedded controller driver, with the interrupt in this flake's overlay (`docs/fn-keys.md`, The events). It reads `0x00` until the queue is empty on each interrupt and once when it binds.
 - **`0x9E` and `0x9F`.** These appear only if the host mode is turned on (`docs/fn-keys.md`). The driver turns it on, takes these events off the queue and ignores them. **Do not copy the 0 °C trip**: it would bring the Windows fault to Linux.
-- **The battery readings.** A filter in `qcom_battmgr` could drop values that are impossible for the pack, but bits 7 to 10 give believable errors, so it would need to compare with the previous reading too. Confirm with test 2 before patching. The proper fix is in the hardware or the ADSP firmware.
+- **The battery readings.** A filter in `qcom_battmgr` could drop values that are impossible for the pack, but bits 7 to 10 give believable errors, so it would need to compare with the previous reading too. Before patching, run test 2 to see how often it happens under Linux. The proper fix is in the hardware or the ADSP firmware.
 
 ## For the owner
 
