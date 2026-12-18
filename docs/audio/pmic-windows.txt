@@ -1,0 +1,206 @@
+# Regulators and GPIOs of the power-management chips of the 83GH under Windows.
+# Read on 2026-12-18 over SPMI, three times: with nothing recording, during a
+# recording from the internal microphones, and after it. docs/audio.md, "The
+# power chips on Windows", has how it was read and how to compare under Linux.
+#
+# A chip is named by its SPMI bus and address, with the letter Linux's device
+# tree gives its regulators. A peripheral is named by the high byte of its
+# register addresses: LDO1 of chip B is at 0xc1, so its enable register is
+# 0xc146 on bus 0, address 1.
+#
+# Regulators: the bytes are registers 0x40 to 0x47 (0x40 and 0x41 the set
+# voltage in mV, low byte first; 0x45 the mode; 0x46 the enable, bit 7) and
+# 0x08, the status. The three readings were the same for every LDO. The buck
+# converters' voltages follow the load, so only their state is given.
+#
+# GPIOs: the bytes are registers 0x40 to 0x46 (0x40 the direction, 0x41 the
+# supply, 0x42 the pull, 0x44 the output source and, in bit 7, its inversion,
+# 0x45 the output driver, 0x46 the enable). An output with source 0 is low,
+# or high if inverted. The owner is the processor that may write the GPIO:
+# 0 is the application processor. The three readings were the same for
+# every GPIO.
+
+bus 0 address 1 (PM8550, B): regulators
+  0xc1  L1   on   1800 mV  mode 07   08 07 08 07 07 07 80 00 / c7
+  0xc2  L2   on   3072 mV  mode 07   00 0c 00 0c 07 07 80 00 / 87
+  0xc3  L3   on   1256 mV  mode 04   e8 04 e8 04 07 04 80 00 / 87
+  0xc4  L4   on   1800 mV  mode 04   08 07 08 07 07 04 80 00 / 86
+  0xc5  L5   off  3000 mV  mode 04   b8 0b 00 00 07 04 00 00 / 03
+  0xc6  L6   off  1800 mV  mode 04   08 07 00 00 07 04 00 00 / 03
+  0xc7  L7   off  2800 mV  mode 07   f0 0a 00 00 07 07 00 00 / 03
+  0xc8  L8   on   3072 mV  mode 07   00 0c 00 0c 07 07 80 00 / 87
+  0xc9  L9   off  2960 mV  mode 04   90 0b 00 00 07 04 00 00 / 03
+  0xca  L10  on   1800 mV  mode 07   08 07 08 07 07 07 80 00 / c7
+  0xcb  L11  off  1200 mV  mode 07   b0 04 00 00 07 07 00 00 / 03
+  0xcc  L12  on   1200 mV  mode 04   b0 04 b0 04 07 04 80 00 / 86
+  0xcd  L13  on   3072 mV  mode 04   00 0c 00 0c 07 04 80 00 / 86
+  0xce  L14  off  3072 mV  mode 04   00 0c 00 00 07 04 00 00 / 03
+  0xcf  L15  on   1800 mV  mode 07   08 07 08 07 07 07 80 00 / 87
+  0xd0  L16  off  2912 mV  mode 07   60 0b 00 00 07 07 00 00 / 03
+  0xd1  L17  off  2504 mV  mode 04   c8 09 00 00 07 04 00 00 / 03
+
+bus 0 address 2 (PM8550VE, C): regulators
+  0x9b  S1   off
+  0x9e  S2   off
+  0xa1  S3   on 
+  0xa4  S4   on 
+  0xa7  S5   on 
+  0xaa  S6   on 
+  0xad  S7   off
+  0xb0  S8   off
+  0xc1  L1   on   1200 mV  mode 07   b0 04 b0 04 07 07 80 00 / 87
+  0xc2  L2   on    880 mV  mode 07   70 03 70 03 07 07 80 00 / 87
+  0xc3  L3   on    912 mV  mode 04   90 03 90 03 07 04 80 00 / 86
+
+bus 0 address 3 (PMC8380, D): regulators
+  0x9b  S1   on 
+  0x9e  S2   on 
+  0xa1  S3   on 
+  0xa4  S4   on 
+  0xa7  S5   on 
+  0xaa  S6   on 
+  0xad  S7   on 
+  0xb0  S8   on 
+  0xc1  L1   on    896 mV  mode 07   80 03 80 03 07 07 80 00 / 87
+  0xc2  L2   on    912 mV  mode 07   90 03 90 03 07 07 80 00 / 87
+  0xc3  L3   on   1800 mV  mode 07   08 07 08 07 07 07 80 00 / 87
+
+bus 0 address 4 (PMC8380, E): regulators
+  0x9b  S1   off
+  0x9e  S2   off
+  0xa1  S3   off
+  0xa4  S4   on or off, with the load
+  0xa7  S5   off
+  0xaa  S6   off
+  0xad  S7   off
+  0xb0  S8   off
+  0xc1  L1   on    752 mV  mode 03   f0 02 f0 02 07 03 80 00 / 87
+  0xc2  L2   on    880 mV  mode 04   70 03 70 03 07 04 80 00 / 86
+  0xc3  L3   on   1200 mV  mode 07   b0 04 b0 04 07 07 80 00 / 87
+
+bus 0 address 5 (PMC8380, F): regulators
+  0x9b  S1   on 
+  0x9e  S2   on 
+  0xa1  S3   on 
+  0xa4  S4   on 
+  0xa7  S5   on 
+  0xaa  S6   on 
+  0xad  S7   on 
+  0xb0  S8   on 
+  0xc1  L1   on   1024 mV  mode 07   00 04 00 04 07 07 80 00 / 87
+  0xc2  L2   off  1024 mV  mode 07   00 04 00 00 07 07 00 00 / 03
+  0xc3  L3   off  1024 mV  mode 07   00 04 00 00 07 07 00 00 / 03
+
+bus 0 address 8 (PM8550VE, I): regulators
+  0x9b  S1   on 
+  0x9e  S2   on 
+  0xa1  S3   on 
+  0xa4  S4   on 
+  0xa7  S5   on 
+  0xaa  S6   on 
+  0xad  S7   off
+  0xb0  S8   off
+  0xc1  L1   on   1800 mV  mode 07   08 07 08 07 07 07 80 00 / 87
+  0xc2  L2   on   1200 mV  mode 03   b0 04 b0 04 07 03 80 00 / 85
+  0xc3  L3   on    896 mV  mode 07   80 03 80 03 07 07 80 00 / 87
+
+bus 0 address 9 (PM8550VE, J): regulators
+  0x9b  S1   on 
+  0x9e  S2   on 
+  0xa1  S3   on 
+  0xa4  S4   on 
+  0xa7  S5   on 
+  0xaa  S6   on 
+  0xad  S7   on 
+  0xb0  S8   off
+  0xc1  L1   off   880 mV  mode 04   70 03 00 00 07 04 00 00 / 03
+  0xc2  L2   on   1256 mV  mode 07   e8 04 e8 04 07 07 80 00 / 87
+  0xc3  L3   on    880 mV  mode 07   70 03 70 03 07 07 80 00 / 87
+
+bus 0 address 0 (PMK8550): GPIOs
+  0xb8  GPIO1   owner 4  input, reads 0                 pull none        supply 0   00 00 05 00 00 01 80
+  0xb9  GPIO2   owner 4  input, reads 0                 pull none        supply 0   00 00 05 00 00 01 80
+  0xba  GPIO3   owner 0  output from source 2           pull down        supply 0   01 00 04 00 02 01 80
+  0xbb  GPIO4   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0xbc  GPIO5   owner 0  disabled                       pull down        supply 0   01 00 04 00 02 01 00
+  0xbd  GPIO6   owner 4  input, reads 1                 pull up 30uA     supply 0   00 00 00 00 00 01 80
+
+bus 0 address 1 (PM8550, B): GPIOs
+  0x88  GPIO1   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x89  GPIO2   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8a  GPIO3   owner 0  disabled                       pull down        supply 0   00 00 04 00 00 01 00
+  0x8b  GPIO4   owner 0  disabled                       pull down        supply 0   00 00 04 00 00 01 00
+  0x8c  GPIO5   owner 4  input, reads 0                 pull up 30uA     supply 0   00 00 00 00 00 01 80
+  0x8d  GPIO6   owner 0  input, reads 1                 pull up 31.5uA   supply 1   00 01 02 00 00 00 80
+  0x8e  GPIO7   owner 4  output from source 2, inverted pull none        supply 1   01 01 05 00 82 01 80
+  0x8f  GPIO8   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x90  GPIO9   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x91  GPIO10  owner 0  output high                    pull none        supply 1   01 01 05 00 80 01 80
+  0x92  GPIO11  owner 0  output low                     pull down        supply 1   01 01 04 00 00 21 80
+  0x93  GPIO12  owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+
+bus 0 address 2 (PM8550VE, C): GPIOs
+  0x88  GPIO1   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x89  GPIO2   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8a  GPIO3   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8b  GPIO4   owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x8c  GPIO5   owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x8d  GPIO6   owner 4  output high                    pull down        supply 1   01 01 04 00 80 01 80
+  0x8e  GPIO7   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8f  GPIO8   owner 3  output low                     pull down        supply 1   01 01 04 00 00 01 80
+
+bus 0 address 3 (PMC8380, D): GPIOs
+  0x88  GPIO1   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x89  GPIO2   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8a  GPIO3   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8b  GPIO4   owner 0  output high                    pull down        supply 1   01 01 04 00 80 02 80
+  0x8c  GPIO5   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8d  GPIO6   owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x8e  GPIO7   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8f  GPIO8   owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x90  GPIO9   owner 4  output low                     pull down        supply 1   01 01 04 00 00 01 80
+  0x91  GPIO10  owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+
+bus 0 address 4 (PMC8380, E): GPIOs
+  0x88  GPIO1   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x89  GPIO2   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8a  GPIO3   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8b  GPIO4   owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x8c  GPIO5   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8d  GPIO6   owner 0  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x8e  GPIO7   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8f  GPIO8   owner 4  output low                     pull none        supply 2   01 02 05 00 00 01 80
+  0x90  GPIO9   owner 3  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x91  GPIO10  owner 4  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+
+bus 0 address 5 (PMC8380, F): GPIOs
+  0x88  GPIO1   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x89  GPIO2   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8a  GPIO3   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8b  GPIO4   owner 0  output high                    pull down        supply 1   01 01 04 00 80 01 80
+  0x8c  GPIO5   owner 0  output high                    pull none        supply 2   01 02 05 00 80 01 80
+  0x8d  GPIO6   owner 3  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8e  GPIO7   owner 3  disabled                       pull down        supply 1   01 01 04 00 00 01 00
+  0x8f  GPIO8   owner 0  output low                     pull down        supply 1   01 01 04 00 00 21 80
+  0x90  GPIO9   owner 3  disabled                       pull down        supply 1   01 01 04 00 00 01 00
+  0x91  GPIO10  owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+
+bus 0 address 8 (PM8550VE, I): GPIOs
+  0x88  GPIO1   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x89  GPIO2   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8a  GPIO3   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8b  GPIO4   owner 4  output high                    pull down        supply 1   01 01 04 00 80 01 80
+  0x8c  GPIO5   owner 4  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x8d  GPIO6   owner 0  output high                    pull down        supply 0   01 00 04 00 80 03 80
+  0x8e  GPIO7   owner 3  input, reads 0                 pull down        supply 1   00 01 04 00 00 01 80
+  0x8f  GPIO8   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+
+bus 0 address 9 (PM8550VE, J): GPIOs
+  0x88  GPIO1   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x89  GPIO2   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8a  GPIO3   owner 4  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8b  GPIO4   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8c  GPIO5   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8d  GPIO6   owner 0  input, reads 0                 pull down        supply 0   00 00 04 00 00 01 80
+  0x8e  GPIO7   owner 0  output high                    pull none        supply 1   01 01 05 00 80 01 80
+  0x8f  GPIO8   owner 0  output low                     pull down        supply 1   01 01 04 00 00 21 80
