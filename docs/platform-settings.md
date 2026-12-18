@@ -51,6 +51,7 @@ Initrd modules, by purpose:
 Not part of x1e-nixos-config:
 
 - The device tree itself, which is not in mainline, and five more initrd modules that this model needs and upstream's list lacks. Both are in `modules/device-tree.nix`.
+- `rtc_pm8xxx` in the initrd, in `modules/platform.nix`. It drives the PMIC's real-time clock, the only one on the machine, and the kernel sets the system clock from it when it registers. As a module loaded after the initrd it registered about 6 s into boot, so the kernel lines before that went into the journal with a wrong date (measured, kernel 7.3.4). With it in the initrd the clock is set in stage 1 instead (expected, not yet booted).
 - A boot loader. This flake does not set one. With systemd-boot on the ESP that Windows uses, updates need `boot.loader.systemd-boot.graceful = true` (`docs/boot-loader.md`).
 
 ## How to check a change to the module

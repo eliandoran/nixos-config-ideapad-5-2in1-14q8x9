@@ -65,6 +65,9 @@
     # USB-C DisplayPort alternate mode, negotiated through the ADSP.
     "pmic_glink_altmode"
     "qrtr"
+
+    # The PMIC's real-time clock, so the system clock is right from stage 1.
+    "rtc_pm8xxx"
   ];
 
   # Mainline has no driver for this machine's firmware TPM. With TPM support
