@@ -33,6 +33,11 @@
 # ALSA_CONFIG_UCM2, which alsa-lib reads first. Any other version is left alone,
 # so a newer alsa-ucm-conf is never shadowed. Measured: with the variable set,
 # the speaker and HDMI sinks appear and HDMI plays.
+#
+# The same mechanism carries this flake's own edits to the profile
+# (hardware.ideapad-83gh.audio.ucmEdits, set by modules/microphones.nix): when
+# there are any, the profile is built with them, whatever its version, and
+# PipeWire and WirePlumber are pointed at it.
 {
   config,
   lib,
@@ -49,32 +54,64 @@ let
       $out/${dir}/X1E80100-LENOVO-Ideapad-5-tplg.bin
   '';
 
-  replaceUcm = pkgs.alsa-ucm-conf.version == "1.2.16";
+  cfg = config.hardware.ideapad-83gh.audio;
 
-  # The upstream release, built by nixpkgs' own recipe for 1.2.16.
-  ucm = pkgs.alsa-ucm-conf.overrideAttrs {
-    version = "1.2.16.1";
-    src = pkgs.fetchurl {
-      url = "mirror://alsa/lib/alsa-ucm-conf-1.2.16.1.tar.bz2";
-      hash = "sha256-zz0cB+CJqDxOziwg8F3WqKq3/NEIdow4gROGiAV1SSs=";
-    };
-  };
+  oldUcm = pkgs.alsa-ucm-conf.version == "1.2.16";
+  replaceUcm = oldUcm || cfg.ucmEdits != "";
+
+  # nixpkgs' own recipe, with the upstream 1.2.16.1 release in place of
+  # 1.2.16 and with this flake's edits to the profile.
+  ucm = pkgs.alsa-ucm-conf.overrideAttrs (
+    old:
+    lib.optionalAttrs oldUcm {
+      version = "1.2.16.1";
+      src = pkgs.fetchurl {
+        url = "mirror://alsa/lib/alsa-ucm-conf-1.2.16.1.tar.bz2";
+        hash = "sha256-zz0cB+CJqDxOziwg8F3WqKq3/NEIdow4gROGiAV1SSs=";
+      };
+    }
+    // {
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.perl ];
+      postPatch = (old.postPatch or "") + cfg.ucmEdits;
+    }
+  );
   ucmEnvironment.ALSA_CONFIG_UCM2 = "${ucm}/share/alsa/ucm2";
 in
 {
-  hardware.firmware = [ topology ];
-
-  systemd.user.services = lib.mkIf (replaceUcm && config.services.pipewire.enable) {
-    pipewire.environment = ucmEnvironment;
-    wireplumber.environment = lib.mkIf config.services.pipewire.wireplumber.enable ucmEnvironment;
+  options.hardware.ideapad-83gh.audio.ucmEdits = lib.mkOption {
+    type = lib.types.lines;
+    default = "";
+    internal = true;
+    description = ''
+      Shell commands that edit the alsa-ucm-conf sources, run in their top
+      directory before they are installed. For this flake's own modules:
+      a machine-specific change to the sound profile goes here, and this
+      module builds the edited profile and points PipeWire at it.
+    '';
   };
 
-  warnings = lib.optional (replaceUcm && !config.services.pipewire.enable) ''
-    alsa-ucm-conf 1.2.16 does not match the audio topology that
-    hardware.ideapad-83gh installs: its ThinkPad T14s profile expects
-    DisplayPort streams (MultiMedia5 to 7) that the topology lacks, so the
-    HiFi use case fails and the sound card has no outputs, speakers
-    included. With PipeWire this module substitutes 1.2.16.1; without it,
-    use a nixpkgs with alsa-ucm-conf 1.2.16.1 or newer. See docs/audio.md.
-  '';
+  config = {
+    hardware.firmware = [ topology ];
+
+    systemd.user.services = lib.mkIf (replaceUcm && config.services.pipewire.enable) {
+      pipewire.environment = ucmEnvironment;
+      wireplumber.environment = lib.mkIf config.services.pipewire.wireplumber.enable ucmEnvironment;
+    };
+
+    warnings =
+      lib.optional (oldUcm && !config.services.pipewire.enable) ''
+        alsa-ucm-conf 1.2.16 does not match the audio topology that
+        hardware.ideapad-83gh installs: its ThinkPad T14s profile expects
+        DisplayPort streams (MultiMedia5 to 7) that the topology lacks, so the
+        HiFi use case fails and the sound card has no outputs, speakers
+        included. With PipeWire this module substitutes 1.2.16.1; without it,
+        use a nixpkgs with alsa-ucm-conf 1.2.16.1 or newer. See docs/audio.md.
+      ''
+      ++ lib.optional (cfg.ucmEdits != "" && !config.services.pipewire.enable) ''
+        hardware.ideapad-83gh edits the sound profile (alsa-ucm-conf) for this
+        machine, for the internal microphones, and hands the edited profile
+        to PipeWire. Without PipeWire the stock profile is used and the
+        internal microphones record silence. See docs/audio.md.
+      '';
+  };
 }

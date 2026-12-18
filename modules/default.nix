@@ -8,6 +8,7 @@
     ./kernel-fixes
     ./firmware.nix
     ./audio.nix
+    ./microphones.nix
     ./sensors.nix
     ./tablet-mode.nix
     ./kernel-trim.nix
