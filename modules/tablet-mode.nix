@@ -36,8 +36,9 @@
 #
 # Booted on the 83GH, with nothing subscribed to the DSP's hinge sensor: the
 # switch followed the fold in both directions, and GNOME rotated the screen,
-# offered the on-screen keyboard and ignored the keyboard. The touchpad and
-# suspend are not tested yet.
+# offered the on-screen keyboard and ignored the keyboard and the touchpad. It
+# works with no client of the sensor core, iio-sensor-proxy included. A fold
+# during suspend is not tested yet.
 {
   config,
   lib,

@@ -215,7 +215,7 @@ While it ran with the controller's host mode off, GPIO 95 stayed low, and the em
 - **GPIO 95 is the tablet switch**: high in stand, tent and tablet, low in laptop and flat, the split a tablet-mode switch wants. It changes with the register, so the controller drives it. **Inferred.**
 - **The controller sends event `0x87`** when the register changes. It is an event of its own, not a key event. In the second run each of the four changes gave one. In the first, a change from stand to laptop gave none, though the register and GPIO 95 changed; so the event may be lost, by the controller or on the interrupt.
 - **The controller absorbs the wrap at full fold.** There the pins fell back to the laptop code for seconds, as the sensor's readings do, while the register stayed at `0x03` and GPIO 95 high. Bit 1 of `0xB6` was set over the same time.
-- **It needs no hinge subscriber.** The second run, with the client stopped, gave the same pins, register, GPIO 95 and events. So did a later boot in which nothing ever subscribed to the hinge sensor ([Tablet mode](#tablet-mode)). Whether it needs the accelerometer client that `iio-sensor-proxy` is, is not known: that ran each time.
+- **It needs no hinge subscriber.** The second run, with the client stopped, gave the same pins, register, GPIO 95 and events. So did a later boot in which nothing ever subscribed to the hinge sensor ([Tablet mode](#tablet-mode)). Nor does it need `iio-sensor-proxy` reading the accelerometer: with the proxy stopped as well, so that the sensor core had no client at all, the pins, the register and GPIO 95 followed two folds as before. **Measured** on 2026-12-18.
 - GPIO 174, the `hingeangle` entry's pin, stayed low throughout.
 
 So with the host mode, tablet mode can reach the kernel with nothing of ours in user space, from GPIO 95 or from event `0x87` and register `0x0A`. Two things stand between GPIO 95 and a plain `gpio-keys` switch. The pin is one of those routed through the PDC (**read**, `x1e80100_pdc_map`), where a both-edges interrupt loses the falling edge (`docs/lid-switch.md`), so the switch would turn on and never off. **Measured** on 2026-12-18: with the pin claimed from user space for both edges (libgpiod's `gpiomon`) and its level polled alongside, three folds to stand and back gave six level changes and three interrupts, all rising, at the moments the level went high. And the file server still has to run, since the pins come from the DSP's sensor core.
@@ -239,12 +239,10 @@ Tested on 2026-12-18 after a boot with the overlay and the fix, in which nothing
 
 Not tested yet:
 
-- whether the DSP needs `iio-sensor-proxy` reading the accelerometer to drive the posture pins;
-- whether the touchpad is ignored in tablet mode;
 - suspend, and whether a fold wakes the laptop (the switch is not a wakeup source, but its pin is a wakeup pin);
 - what happens while the hinge axis is vertical.
 
-If the DSP turns out to need a client in some case, that client has to send no more than a sensor request: the controller and the switch do the rest.
+The switch needs no client of the sensor core. With `iio-sensor-proxy` stopped, two folds to stand or tablet and back gave four interrupts on GPIO 95, one per change. **Measured.** So tablet mode does not depend on the desktop running the proxy; only rotation does.
 
 Before the switch was in the device tree, a daemon made one in user space from the hinge sensor's readings. With that one the keyboard kept typing in tablet mode. **Measured.** The cause:
 
@@ -254,7 +252,7 @@ Before the switch was in the device tree, a daemon made one in user space from t
 
 The module therefore adds one to `/etc/libinput/local-overrides.quirks`, matched by bus, vendor, product and this model's DMI name. Checked with `libinput quirks list --data-dir`: it tags the keyboard internal and touches nothing else. With it, the keyboard is ignored in tablet mode (reported by the person testing, 2026-11-18, and again with the device tree switch on 2026-12-18).
 
-The touchpad should need nothing, since libinput pairs any touchpad not tagged external. That is **inferred** from the source, not tested.
+The touchpad needs nothing, since libinput pairs any touchpad not tagged external (**read**, from its source). It is ignored in stand and tablet posture (reported by the person testing, 2026-12-18).
 
 ### Two other ways to get tablet mode
 
