@@ -1,6 +1,6 @@
 # Sensors, tablet mode and screen rotation
 
-Written so that someone new can continue the work. The accelerometers are packaged as `hardware.ideapad-83gh.sensors` (`modules/sensors.nix`, with `tools/extract-sensors.sh`), tested on 2026-11-17. Tablet mode and everything else here is still investigation, last run on 2026-11-16.
+Written so that someone new can continue the work. The accelerometers are packaged as `hardware.ideapad-83gh.sensors` (`modules/sensors.nix`, with `tools/extract-sensors.sh`), tested on 2026-11-17. Tablet mode is packaged as a switch on GPIO 95 (`modules/tablet-mode.nix`), tested on 2026-12-18. The rest is investigation, last run on 2026-12-18.
 
 Machine: 83GH, BIOS Q1CN30WW, stock kernel 7.3.4, device tree from jglathe/linux_ms_dev_kit, Lenovo ADSP firmware loaded.
 
@@ -11,9 +11,10 @@ Each claim is marked **measured** (observed on the machine), **read** (taken fro
 - Both accelerometers work under Linux. They are two Bosch BMI3x0 IMUs, one in the display and one in the keyboard half, and they hang off the ADSP's sensor core, not off a bus Linux can see. **Measured.**
 - Getting them needs a file server for the DSP with write support. The stock `hexagonrpcd` 0.4.0 crashes the ADSP, and an ADSP crash freezes this machine. **Measured, twice.** nixpkgs' 0.5.0 still has no write path. **Read**, from its source.
 - Packaged: the file server starts at boot, and `iio-sensor-proxy` reports the display's orientation correctly in all four directions. **Measured**, over two boots.
-- Lenovo's hinge-angle sensor on the DSP works once it gets its own request (message 512 with the two rigid bodies). It reports the hinge angle and the posture (laptop, flat, tablet, stand, tent) as on-change events. Its GPIO outputs still do not reach the embedded controller or the slate pin. **Measured.**
-- The embedded controller exposes one bit that follows tablet mode and needs none of the above. **Measured.**
-- Packaged: tablet mode, from the hinge sensor, through a daemon (`pkgs/posture`, `modules/tablet-mode.nix`) that presents a `SW_TABLET_MODE` switch. GNOME rotates the screen and offers the on-screen keyboard with it. **Measured**, over one boot.
+- Lenovo's hinge-angle sensor on the DSP works once it gets its own request (message 512 with the two rigid bodies). It reports the hinge angle and the posture (laptop, flat, tablet, stand, tent) as on-change events. **Measured.**
+- With the embedded controller in its host mode (`docs/fn-keys.md`) the posture also reaches the kernel's side with no hinge subscriber: the DSP puts the posture code on three GPIOs, the controller copies it to its posture register, drives the slate pin (GPIO 95) and sends an event. Without the host mode none of that happens. **Measured**; see [With the host mode on](#with-the-host-mode-on).
+- The embedded controller has one status bit that is set at the full fold. **Measured.**
+- Packaged: tablet mode, as a `SW_TABLET_MODE` switch on GPIO 95 in the device tree (`modules/tablet-mode.nix`). It needs the file server, the host mode and a kernel fix for interrupts on both edges. GNOME rotates the screen, offers the on-screen keyboard and ignores the keyboard with it. **Measured**, over one boot.
 - Not done: suspend with the sensors on, the gyroscopes, any light or proximity sensor.
 
 ## Safety: read this first
@@ -164,9 +165,11 @@ libssc asks for the default sensor of a type only, which is the display accelero
 
 - The vendor configuration has an algorithm `sns_angle` that takes both accelerometers and has thresholds for the posture: laptop up to 172°, flat up to 200°, stand or tent up to 350°, tablet up to 360°. It names three output GPIOs (224, 232, 234). A second entry, `hingeangle`, names GPIO 174 with thresholds at 170° and 190°. **Read.**
 - The embedded controller has a mode register with five values (1 laptop, 2 flat, 3 tablet, 4 stand, 5 tent) and an event for changes of it; the firmware's own description calls the register "Gsensor mode". **Read**, from the ACPI tables.
-- Three pins are enough to encode five modes, so the likely chain is: DSP algorithm, three GPIOs, embedded controller, mode register. **Inferred.** Nothing was seen moving on that path.
+- Three pins are enough to encode five modes, so the chain is: DSP algorithm, three GPIOs, embedded controller, mode register. **Measured** with the controller in its host mode ([below](#with-the-host-mode-on)); without it the controller ignores the pins.
 
 ### What happens under Linux
+
+These were measured with the controller's host mode off, as it was before the embedded controller driver set it.
 
 - With the sensor core running and both accelerometers streaming, the mode register stays at 1 and no event arrives while the screen is folded all the way round. **Measured.**
 - libssc's two standard requests get a standard error event (message id 130, error 2, "not supported"): the on-change request (514) and the streaming request (513) with a sample rate. **Measured.**
@@ -193,54 +196,71 @@ Each event is a standard sensor event (message id 1025) with two floats and a st
 - **The status**: 3 (high accuracy) on most events. About one event in seventeen had status 0, with angle and posture both 0. Those are to be ignored.
 - **A wrap at full fold**: just past 360° the angle reads 0 to 2° with posture 1 (laptop) for a moment, before going back to 359° and posture 3. A client has to debounce this, or it will flick out of tablet mode at full fold.
 
-While it ran, nothing outside the DSP moved: GPIO 95 stayed low, and the embedded controller's mode register stayed at 1. **Measured**, polled every 0.5 s. So the DSP's GPIO outputs still do not reach either. Status register `0xB6` bit 1 was set for about 5 s around the full fold, as before.
+While it ran with the controller's host mode off, GPIO 95 stayed low, and the embedded controller's mode register stayed at 1. **Measured**, polled every 0.5 s. The three posture pins were not watched then. Status register `0xB6` bit 1 was set for about 5 s around the full fold, as before.
 
-So tablet mode, and the other four postures, can come from this sensor without polling on Linux, but not through the kernel: a client has to keep the sensor subscribed.
+### With the host mode on
+
+**Measured** on 2026-12-18 under 7.3.4, with the embedded controller driver keeping the controller in its host mode. The posture pins (from debugfs), GPIO 95 and registers `0x0A` and `0xB6` were sampled ten times a second while the laptop was folded through the postures, and the driver's debug messages showed the events it took off the queue. Two runs: one with a client subscribed to the hinge sensor (a daemon this flake had then, which logged each posture the sensor reported), one with that client stopped. The file server and `iio-sensor-proxy` (reading the display accelerometer) ran in both.
+
+| Posture | GPIO 224 / 232 / 234 | Register `0x0A` | GPIO 95 |
+|---|---|---|---|
+| laptop | high / low / low | `0x01` | low |
+| flat | low / high / low | `0x01` | low |
+| stand | low / low / high | `0x04` | high |
+| tent | high / low / high | `0x05` | high |
+| tablet | high / high / low | `0x03` | high |
+
+- **The three pins carry the posture code in binary**: GPIO 224 is bit 0, 232 bit 1, 234 bit 2. The kernel sees them as outputs it did not set, so the DSP drives them. They changed within about 0.1 s of the postures the hinge sensor's client logged.
+- **The controller copies the code to register `0x0A`** one or two samples later. Flat is the exception: the register read `0x01` while the pins said flat, also when flat was held for 5 s.
+- **GPIO 95 is the tablet switch**: high in stand, tent and tablet, low in laptop and flat, the split a tablet-mode switch wants. It changes with the register, so the controller drives it. **Inferred.**
+- **The controller sends event `0x87`** when the register changes. It is an event of its own, not a key event. In the second run each of the four changes gave one. In the first, a change from stand to laptop gave none, though the register and GPIO 95 changed; so the event may be lost, by the controller or on the interrupt.
+- **The controller absorbs the wrap at full fold.** There the pins fell back to the laptop code for seconds, as the sensor's readings do, while the register stayed at `0x03` and GPIO 95 high. Bit 1 of `0xB6` was set over the same time.
+- **It needs no hinge subscriber.** The second run, with the client stopped, gave the same pins, register, GPIO 95 and events. So did a later boot in which nothing ever subscribed to the hinge sensor ([Tablet mode](#tablet-mode)). Whether it needs the accelerometer client that `iio-sensor-proxy` is, is not known: that ran each time.
+- GPIO 174, the `hingeangle` entry's pin, stayed low throughout.
+
+So with the host mode, tablet mode can reach the kernel with nothing of ours in user space, from GPIO 95 or from event `0x87` and register `0x0A`. Two things stand between GPIO 95 and a plain `gpio-keys` switch. The pin is one of those routed through the PDC (**read**, `x1e80100_pdc_map`), where a both-edges interrupt loses the falling edge (`docs/lid-switch.md`), so the switch would turn on and never off. **Measured** on 2026-12-18: with the pin claimed from user space for both edges (libgpiod's `gpiomon`) and its level polled alongside, three folds to stand and back gave six level changes and three interrupts, all rising, at the moments the level went high. And the file server still has to run, since the pins come from the DSP's sensor core.
 
 ## Tablet mode
 
-`modules/tablet-mode.nix` runs `ideapad-83gh-posture` (`pkgs/posture`). The option `hardware.ideapad-83gh.tabletMode.enable` is on whenever `sensors.enable` is.
+`modules/tablet-mode.nix` adds a `SW_TABLET_MODE` switch on GPIO 95 to the device tree's `gpio-keys` node, beside the lid switch. The option `hardware.ideapad-83gh.tabletMode.enable` is on whenever `sensors.enable` and `kernel.fixes` both are. Nothing of ours runs in user space for it.
 
-What the daemon does:
+It rests on three things:
 
-- Finds the sensor core over QRTR through libqmi, as libssc does. libssc itself is not used: its public API cannot send a request payload. The few protobuf messages involved are encoded and decoded by hand (`src/proto.c`).
-- Looks up `hinge_angle`, retrying every 5 s for up to 2 minutes, since the sensor core only offers it once the file server has served its configuration. Then it subscribes with message 512 and rigid bodies `[0, 1]`, asking for no-wake-up delivery. On exit it unsubscribes (message 10).
-- Filters the readings (`src/posture.c`): it drops the unreliable ones, corrects the wrap at full fold, and holds a change of the tablet state for 500 ms before reporting it, which absorbs the flicker at the 200° threshold.
-- Presents the result on a uinput device, "IdeaPad 83GH tablet mode switch": on in tablet, stand and tent, off in laptop and flat.
+- **The sensor file server**, so that the DSP's sensor core has its configuration and drives the posture pins.
+- **The embedded controller's host mode**, which the embedded controller driver sets. Only then does the controller turn the posture pins into GPIO 95 ([With the host mode on](#with-the-host-mode-on)).
+- **The both-edges fix** (`modules/kernel-fixes/wakeup-gpio-both-edges.nix`, `docs/lid-switch.md`), so that the pin's falling edge raises an interrupt too.
 
-The service starts and stops with the sensor file server. Like the file server, it refuses to start after an ADSP crash in the same boot. It runs as a dynamic user in the `uinput` group, with QRTR and Unix sockets only.
+The controller does the filtering a client of the hinge sensor would have to do: it keeps the pin high through the false laptop reading at full fold. Flat counts as laptop.
 
-Tested on 2026-11-18, **measured**:
+Tested on 2026-12-18 after a boot with the overlay and the fix, in which nothing subscribed to the hinge sensor; the file server and `iio-sensor-proxy` ran:
 
-- At boot it subscribed one second after the file server started, and its first reading set the switch.
-- Folding through every posture switched tablet mode at the expected points and nowhere else.
-- GNOME rotated the screen and offered the on-screen keyboard (reported by the person testing). The keyboard did not appear every time; in VS Code it did not come up.
-- There was no ADSP crash.
+- The `gpio-keys` input device carries both switches, and GPIO 95's interrupt counted eight edges over the folds made, an even number where the unfixed kernel gave one per fold and return. **Measured.**
+- GNOME entered tablet mode and left it again, rotated the screen and brought up the on-screen keyboard. The keyboard did not type in tablet mode, and its backlight went off. Reported by the person testing.
 
-The keyboard kept typing in tablet mode. **Measured.** The cause:
+Not tested yet:
+
+- whether the DSP needs `iio-sensor-proxy` reading the accelerometer to drive the posture pins;
+- whether the touchpad is ignored in tablet mode;
+- suspend, and whether a fold wakes the laptop (the switch is not a wakeup source, but its pin is a wakeup pin);
+- what happens while the hinge axis is vertical.
+
+If the DSP turns out to need a client in some case, that client has to send no more than a sensor request: the controller and the switch do the rest.
+
+Before the switch was in the device tree, a daemon made one in user space from the hinge sensor's readings. With that one the keyboard kept typing in tablet mode. **Measured.** The cause:
 
 - libinput only suspends a keyboard while a tablet-mode switch is on if it has tagged the keyboard internal, and only a quirk does that.
 - Its stock quirks cover PS/2 keyboards and, from ITE, USB ones. This keyboard is ITE `048D:8987` on I2C, so no quirk matches it.
 - **Read**, from libinput 1.31's source (`fallback_pair_tablet_mode`, `evdev_tag_keyboard`) and quirks. `libinput quirks list` showed no quirk on the keyboard.
 
-The module therefore adds one to `/etc/libinput/local-overrides.quirks`, matched by bus, vendor, product and this model's DMI name. Checked with `libinput quirks list --data-dir`: it tags the keyboard internal and touches nothing else. With it, the keyboard is ignored in tablet mode (reported by the person testing, 2026-11-18).
+The module therefore adds one to `/etc/libinput/local-overrides.quirks`, matched by bus, vendor, product and this model's DMI name. Checked with `libinput quirks list --data-dir`: it tags the keyboard internal and touches nothing else. With it, the keyboard is ignored in tablet mode (reported by the person testing, 2026-11-18, and again with the device tree switch on 2026-12-18).
 
 The touchpad should need nothing, since libinput pairs any touchpad not tagged external. That is **inferred** from the source, not tested.
-
-Not tested:
-
-- whether the touchpad is ignored in tablet mode;
-- suspend;
-- what the subscription costs in power (the DSP has to sample both accelerometers for it);
-- what the sensor reports while the hinge axis is vertical.
-
-The unit tests (`pkgs/posture/tests`) run in the package's build and so under `nix flake check`. They cover the encoding of every request (including the bytes that started the sensor), decoding of real events with their padding, malformed input, and the filter. One test replays a recorded fold of about 360 readings, which must give exactly the four switches made by hand, with no drop at full fold. Removing the wrap correction, the hold, or the filtering of unreliable readings each makes a test fail (checked).
 
 ### Two other ways to get tablet mode
 
 Neither is used. They remain as fallbacks.
 
-1. **The embedded controller's status bit.** Register `0xB6`, bit 1, reads 1 with the screen folded back and 0 otherwise (`0x1e` against `0x1c` on this unit, with bit 2 being AC power). **Measured** once in each direction with the sensor core not running, and again with the hinge sensor running, when it was set only around the full fold. In one fold to tablet without the hinge sensor running it did not change, possibly because the fold did not go all the way round (**inferred**). Worth testing further before relying on it. No event announces the change, so it has to be polled. Its origin is unknown; a Hall sensor at full fold would fit. **Inferred.**
+1. **The embedded controller's status bit.** Register `0xB6`, bit 1, reads 1 with the screen folded back and 0 otherwise (`0x1e` against `0x1c` on this unit, with bit 2 being AC power). **Measured** once in each direction with the sensor core not running, and again with the hinge sensor running, when it was set only around the full fold. In one fold to tablet without the hinge sensor running it did not change, possibly because the fold did not go all the way round (**inferred**). With the host mode on it was set exactly while the posture pins showed the wrap at full fold. Worth testing further before relying on it. No event announces the change, so it has to be polled. Its origin is unknown; a Hall sensor at full fold would fit. **Inferred.**
 2. **Compute the angle** from the two gravity vectors about the hinge axis, with Lenovo's thresholds. The hinge sensor above already does this on the DSP, so this is only worth doing if that sensor turns out too costly. It cannot work while the hinge axis is vertical (the laptop held like an open book), where the bit above can serve as a fallback. Not implemented.
 
 Whatever the source, the result has to reach the desktop as a `SW_TABLET_MODE` switch. This matters for rotation too. With a touchscreen and a touchpad, mutter is in "touch mode", which it needs to rotate the screen, only when a tablet-mode switch is on. **Read**, from mutter's source (`update_touch_mode` and `update_panel_orientation_managed`, GNOME 51).
@@ -256,7 +276,7 @@ Reached read-only with `i2cget` from i2c-tools. **Measured** unless marked.
 - It is not the controller of the X1E reference design or the Yoga Slim 7x: those use event register `0x05`, and their drivers will not fit. The 83HL's controller is different again (another address and protocol). (**Read.**)
 - Only reads were ever sent. Writing registers is unexplored and should stay that way without a reason.
 
-The ACPI tables also describe a "laptop or slate indicator" on a GPIO (pin 95). It stayed low with a pull-up applied and produced no interrupt while folding. **Measured.** It is probably driven by the same dormant chain. **Inferred.**
+The ACPI tables also describe a "laptop or slate indicator" on a GPIO (pin 95). With the controller's host mode off it stayed low with a pull-up applied and produced no interrupt while folding. With the host mode on it follows the posture ([With the host mode on](#with-the-host-mode-on)). **Measured.**
 
 ## The probe
 
@@ -292,11 +312,9 @@ That project runs this stack daily on a related SoC. **Read**, from its `docs/se
 
 In rough order of value:
 
-1. **Suspend.** The module leaves the file server and the tablet-mode daemon running across sleep, where nixpkgs' stock unit stops the file server before suspend. The daemon asks for no-wake-up delivery, so hinge readings should not wake the laptop; untested. On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
-2. **Tablet mode, the rest.** Check that the touchpad is ignored while the switch is on. Measure the power the hinge subscription costs, and see what happens with the hinge axis vertical.
-3. **Check two clients on one accelerometer**, if a daemon and `iio-sensor-proxy` are both to read the display IMU.
-4. **Report the kernel oops** on ADSP restart, with the trace. It makes every ADSP fault a freeze.
-5. **Find what drives GPIO 95 on Windows.** The hinge sensor running on Linux does not move it, so either the Windows driver sends something more, or the DSP's `sns_angle` algorithm (the one with the GPIO pins, not advertised as a sensor) has to be started separately. Only needed if tablet mode should reach the kernel without a daemon.
+1. **Suspend.** The module leaves the file server running across sleep, where nixpkgs' stock unit stops it before suspend. On the Surface Pro 11 an open sensor stream woke the machine about once a second, and that project patches `iio-sensor-proxy` to pause across sleep and libssc against a stall. Untested here.
+2. **Tablet mode.** Run the remaining tests listed under [Tablet mode](#tablet-mode).
+3. **Report the kernel oops** on ADSP restart, with the trace. It makes every ADSP fault a freeze.
 
 ## Sources
 

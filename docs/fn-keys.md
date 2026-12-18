@@ -265,7 +265,7 @@ The driver handles them when the device tree gives the interrupt, which this fla
 - **A held key does not repeat**: the star key and microphone mute, each held for about three seconds, gave one event.
 - The five events took nine interrupts. The extra ones find the queue empty; why the line pulses again was not looked into.
 
-Not tested yet: a suspend and resume, and the shutdown path.
+After one suspend of 14 s (2026-12-18) register `0x01` read `0x01` and `0x07` read `0x15`. **Measured.** The keys were not tried after it. Not tested yet: the shutdown path.
 
 ## How the firmware was read
 

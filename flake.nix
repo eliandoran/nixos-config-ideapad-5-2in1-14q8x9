@@ -48,10 +48,6 @@
           text = builtins.readFile ./tools/extract-sensors.sh;
         };
 
-        # Tablet mode from the hinge sensor, for hardware.ideapad-83gh.sensors.
-        # See docs/sensors.md.
-        posture = pkgs.callPackage ./pkgs/posture/package.nix { };
-
         # The DTBs the default configuration boots with: the stock kernel's,
         # plus the 83GH's from modules/device-tree.nix, without overlays. The
         # quickest check of a change to the device tree build.
@@ -76,12 +72,6 @@
               }
             ];
           }).config.boot.kernelPackages.kernel;
-      };
-
-      # `nix flake check` builds these; the posture daemon's unit tests run in
-      # its build.
-      checks.${system} = {
-        inherit (self.packages.${system}) posture;
       };
 
       # `nix fmt`

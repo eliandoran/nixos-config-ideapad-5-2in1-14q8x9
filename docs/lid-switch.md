@@ -1,12 +1,12 @@
 # Lid switch
 
-State on 2026-11-16. Machine: 83GH, BIOS Q1CN30WW, stock kernel 7.3.4, device tree from jglathe/linux_ms_dev_kit.
+State on 2026-12-18. Machine: 83GH, BIOS Q1CN30WW, kernel 7.3.4, device tree from jglathe/linux_ms_dev_kit.
 
 Claims are marked **measured** (observed on the machine), **read** (from source code, firmware tables or another project) or **inferred**.
 
 ## Summary
 
-Opening the lid is detected; closing it is not, so closing the lid does not suspend the laptop. The sensor and the pin are fine. The interrupt for the closing edge is lost between the GPIO controller and the SoC's wakeup interrupt controller. A one-line kernel change is the likely fix. It has been written but never booted.
+Without the kernel fix, opening the lid is detected and closing it is not, so closing the lid does not suspend the laptop. The sensor and the pin are fine. The interrupt for the closing edge is lost between the GPIO controller and the SoC's wakeup interrupt controller. A one-line kernel change fixes it. It is one of the kernel fixes (`modules/kernel-fixes/wakeup-gpio-both-edges.nix`); with it, closing the lid suspends the laptop and opening it wakes it. **Measured**, once.
 
 ## The hardware
 
@@ -30,6 +30,8 @@ Opening the lid is detected; closing it is not, so closing the lid does not susp
 
 So the PDC on this chip appears to catch only the rising edge of a both-edges request. **Inferred** from the measurements and the code; not confirmed against documentation.
 
+A second PDC pin behaves the same. GPIO 95, the tablet indicator (`docs/sensors.md`), was claimed from user space for both edges on 2026-12-18 while its level was polled: six level changes gave three interrupts, all rising. **Measured.**
+
 ## The fix
 
 Set the flag for the X1E80100 pin controller:
@@ -46,17 +48,26 @@ Set the flag for the X1E80100 pin controller:
  };
 ```
 
-Status: written against 7.3.4, applied in a private configuration, never built or booted. Not sent upstream.
+Status: applied by `modules/kernel-fixes/wakeup-gpio-both-edges.nix`, behind `hardware.ideapad-83gh.kernel.fixes`. Not sent upstream.
+
+Booted on 2026-12-18, **measured**:
+
+- One close and open of the lid raised two interrupts on GPIO 92. logind logged "Lid closed." and suspended; the kernel entered suspend (`deep`) a second later, and the suspend counted as successful.
+- The laptop slept for 14 s and resumed at the moment logind logged "Lid opened.". That the lid woke it is **inferred** from that timing.
+- Folding to tablet in the same boot did not suspend it: logind logged no lid event before that close.
+- GPIO 95, the tablet indicator, raised interrupts on both edges too (`docs/sensors.md`).
+
+Not tested: a longer sleep, and the lid with an external monitor or on mains, where logind's other lid settings apply.
 
 Effects to keep in mind:
 
 - It changes how every both-edges wakeup GPIO is handled on every X1E80100 and X1P42100 machine, not only the lid. Those were presumably losing the same edge, but this is untested beyond reasoning.
-- It costs a local kernel build. Here it would go behind `hardware.ideapad-83gh.kernel.fixes`, with the other kernel fixes.
+- The tablet-mode switch on GPIO 95 depends on it (`docs/sensors.md`).
 - If it works, it is a candidate for upstream (linux-arm-msm, pinctrl maintainers), where it would need testing on an X1E80100 machine too.
 
 ## How to verify
 
-After booting a kernel with the change:
+After booting a kernel with the change (all four were seen on 2026-12-18, above):
 
 1. `/proc/interrupts`: the `gpio_keys` line for GPIO 92 must rise by two per close-and-open cycle.
 2. `journalctl -u systemd-logind` must show "Lid closed." and "Lid opened.", and closing the lid must suspend the laptop.

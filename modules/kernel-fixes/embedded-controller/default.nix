@@ -55,8 +55,8 @@
 # a shutdown are not tested yet.
 #
 # Upstream status: not sent. An upstream driver would need a device tree
-# binding for this controller, and would likely also cover the tablet-mode bit
-# it reports (docs/sensors.md).
+# binding for this controller, and would likely also cover the posture
+# register it has (docs/sensors.md).
 {
   config,
   lib,

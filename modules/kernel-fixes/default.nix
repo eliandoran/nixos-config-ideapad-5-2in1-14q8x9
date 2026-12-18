@@ -16,6 +16,7 @@
     ./backlight-cap.nix
     ./dp-hdr.nix
     ./embedded-controller
+    ./wakeup-gpio-both-edges.nix
   ];
 
   options.hardware.ideapad-83gh.kernel.fixes = lib.mkEnableOption ''
