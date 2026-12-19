@@ -4,7 +4,7 @@
 # for this model yet. The one used here is Jens Glathe's, from his kernel tree
 # for Snapdragon X laptops: arch/arm64/boot/dts/qcom/
 # x1p42100-lenovo-ideapad-5-2in1.dts in jglathe/linux_ms_dev_kit, branch
-# jg/ubuntu-qcom-x1e-7.3.y, commit 86ad929. It is fetched unmodified, so its
+# jg/ubuntu-qcom-x1e-7.3.y, commit 35818f9. It is fetched unmodified, so its
 # licence and copyright header come with it: BSD-3-Clause, Copyright (c) 2023
 # Qualcomm Innovation Center, Inc., (c) 2024 Linaro Limited, (c) 2025 Jens
 # Glathe. Changes to it go in as overlays (hardware.deviceTree.overlays), as
@@ -25,7 +25,7 @@ let
   dtbName = "qcom/x1p42100-lenovo-ideapad-5-2in1.dtb";
 
   source = pkgs.fetchurl {
-    url = "https://raw.githubusercontent.com/jglathe/linux_ms_dev_kit/86ad929c9d20d980e5b68ebf6de43b4bc0523d53/arch/arm64/boot/dts/qcom/x1p42100-lenovo-ideapad-5-2in1.dts";
+    url = "https://raw.githubusercontent.com/jglathe/linux_ms_dev_kit/35818f94d402fb80e0ed021de443582c84021695/arch/arm64/boot/dts/qcom/x1p42100-lenovo-ideapad-5-2in1.dts";
     hash = "sha256-+2Mvc38M3UbiU4LskiRAZo6zaJ/XHVfRYLyzJ8Cnfq4=";
   };
 
