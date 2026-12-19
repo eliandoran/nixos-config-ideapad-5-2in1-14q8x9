@@ -3,6 +3,7 @@
 #   nix build .#docs                # the built site, in result/
 
 [project]
+site_url = "https://eliandoran.github.io/nixos-config-ideapad-5-2in1-14q8x9/"
 site_name = "NixOS on the IdeaPad 5 2-in-1 (83GH)"
 site_description = "NixOS on the Lenovo IdeaPad 5 2-in-1 14Q8X9 (83GH, Snapdragon X Plus X1P42100)"
 repo_url = "https://github.com/eliandoran/nixos-config-ideapad-5-2in1-14q8x9"
