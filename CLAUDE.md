@@ -12,7 +12,6 @@ It is at an early stage. `nixosModules.default` (`modules/`) holds the platform 
 
 Read the relevant file before working in its area, and update it when a finding changes.
 
-- `docs/index.md`: the documentation site's home page, a list of the pages below.
 - `docs/platform-settings.md`: what `modules/platform.nix` took from x1e-nixos-config, what it left out, how each setting was checked, and how to test a change.
 - `docs/boot-loader.md`: what the machine imposes on a boot loader: EFI variables, which Linux can write (measured with a test variable; boot entries from Linux are untested), how the boot entry's name decides whether the Fn layer works, and the ESP shared with Windows, whose boot manager at the fallback path makes systemd-boot updates fail unless `graceful` is set.
 - `docs/firmware.md`: the Lenovo DSP and GPU firmware: why it cannot be shipped, how `tools/extract-firmware.sh` takes it from the Windows DriverStore, how a configuration supplies it to `modules/firmware.nix`, and why none of it goes into the initrd.
@@ -53,10 +52,10 @@ nix flake check     # evaluate every output; run before each commit
 nix fmt             # format all Nix files (nixfmt-tree)
 nix build .#dtbs    # just the device tree; the quickest check of a change to it
 nix build .#docs    # the documentation site (Zensical, --strict), in result/
-nix develop -c zensical serve   # preview the documentation while editing it
+nix run .#docs-serve # preview the documentation while editing it
 ```
 
-The documentation in `docs/` is also a Zensical site, configured in `zensical.toml`. A new page goes into its `nav` and onto `docs/index.md`. Keep to plain Markdown: the configuration leaves out extensions that would rewrite the notes' text (smart symbols, `^`, `~`, `==`). Zensical's Markdown is stricter than GitHub's: indent anything nested in a list item (sub-lists, tables, code blocks, paragraphs) by 4 spaces per level, and put a blank line before a list that follows a paragraph. Refer to another page with a relative link, ``[`docs/thermals.md`](thermals.md)``, and to another project's file with a link to it on its forge.
+The documentation in `docs/` is also a Zensical site, configured in `zensical.toml`. Its home page is `README.md`: `tools/docs-index.sh` writes it to `docs/index.md` (generated, not in git) at build time, pointing its links into `docs/` at the site pages and its other links at GitHub. A new page goes into the `nav` and into the README's Documentation list. Keep to plain Markdown: the configuration leaves out extensions that would rewrite the notes' text (smart symbols, `^`, `~`, `==`). Zensical's Markdown is stricter than GitHub's: indent anything nested in a list item (sub-lists, tables, code blocks, paragraphs) by 4 spaces per level, and put a blank line before a list that follows a paragraph. Refer to another page with a relative link, ``[`docs/thermals.md`](thermals.md)``, and to another project's file with a link to it on its forge.
 
 There are no unit tests. Everything is validated by evaluating, building, and booting on the laptop.
 

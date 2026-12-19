@@ -73,26 +73,41 @@
             ];
           }).config.boot.kernelPackages.kernel;
 
-        # The documentation site, built from docs/ (`nix build .#docs`).
+        # The documentation site, built from docs/, with the README as its
+        # home page (`nix build .#docs`).
         docs = pkgs.stdenvNoCC.mkDerivation {
           name = "ideapad-83gh-docs";
           src = nixpkgs.lib.fileset.toSource {
             root = ./.;
             fileset = nixpkgs.lib.fileset.unions [
               ./zensical.toml
+              ./README.md
+              ./tools/docs-index.sh
               ./docs
             ];
           };
           nativeBuildInputs = [ pkgs.zensical ];
-          buildPhase = "zensical build --strict";
+          buildPhase = ''
+            bash tools/docs-index.sh
+            zensical build --strict
+          '';
           installPhase = "cp -r site $out";
         };
-      };
 
-      # Zensical, for previewing the documentation while editing it:
-      # `nix develop -c zensical serve`.
-      devShells.${system}.default = pkgs.mkShellNoCC {
-        packages = [ pkgs.zensical ];
+        # Previews the documentation while editing it, at localhost:8000; run
+        # from the repository. The home page is generated from the README at
+        # start, so a change to the README needs a restart.
+        docs-serve = pkgs.writeShellApplication {
+          name = "docs-serve";
+          runtimeInputs = [
+            pkgs.gnused
+            pkgs.zensical
+          ];
+          text = ''
+            ${pkgs.runtimeShell} ${./tools/docs-index.sh}
+            exec zensical serve "$@"
+          '';
+        };
       };
 
       # `nix fmt`

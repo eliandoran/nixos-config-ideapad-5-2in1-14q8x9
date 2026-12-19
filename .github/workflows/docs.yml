@@ -8,6 +8,8 @@ on:
     paths:
       - docs/**
       - zensical.toml
+      - README.md
+      - tools/docs-index.sh
       - flake.nix
       - flake.lock
       - .github/workflows/docs.yml

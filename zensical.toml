@@ -1,5 +1,6 @@
-# Documentation site, built with Zensical from docs/.
-#   nix develop -c zensical serve   # preview at http://localhost:8000
+# Documentation site, built with Zensical from docs/, with README.md as
+# its home page (generated into docs/index.md by tools/docs-index.sh).
+#   nix run .#docs-serve            # preview at http://localhost:8000
 #   nix build .#docs                # the built site, in result/
 
 [project]
