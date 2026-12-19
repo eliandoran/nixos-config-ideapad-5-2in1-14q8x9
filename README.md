@@ -2,7 +2,7 @@
 
 A NixOS module for one laptop: the Lenovo IdeaPad 5 2-in-1 14Q8X9, machine type 83GH, a Snapdragon X Plus (X1P42100) convertible. Import it into your system configuration and the machine boots, with as much of its hardware working as is known how to make work.
 
-This is early work. Everything here was found and tested on one unit, and much of the hardware support is unmerged kernel patches. Read [Safety](#safety) before turning on the optional parts.
+Nearly all of the hardware works, much of it with the stock kernel from the binary cache. The rest needs kernel patches that are not in mainline yet, which means building the kernel on the laptop. All of it was tested on a single unit, and there is no installer image yet. Read [Safety](#safety) before turning on the optional parts.
 
 ## What works
 
