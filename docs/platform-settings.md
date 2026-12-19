@@ -9,7 +9,7 @@ All checks below were made on 2026-11-16 on an 83GH running the stock kernel 7.3
 
 ## Status of the module
 
-It has been evaluated, not booted on its own. It is imported by a private system configuration next to x1e-nixos-config's module, where the two overlap and agree. No system has yet booted with x1e-nixos-config removed.
+It boots on its own. The owner's system configuration imports this flake and not x1e-nixos-config, and is the one the laptop runs day to day. **Measured** on 2026-12-19: the running generation's nixpkgs revision is the one locked in that configuration, which has no x1e-nixos-config input. The comparison below was made earlier, while both modules were still imported side by side.
 
 ## What was taken
 
@@ -75,6 +75,5 @@ Compared: `boot.initrd.availableKernelModules`, `boot.kernelParams`, `hardware.d
 
 ## Open points
 
-1. Boot a system with x1e-nixos-config removed. Install it with `nixos-rebuild boot`, so the previous generation stays in the boot menu.
-2. Check whether kernel 7.3.4 already contains the fixes behind the `module_blacklist` mitigation. It is left to the system configuration, not this module.
-3. Test each "carried over" setting on the 83GH: boot without `pd_ignore_unused`/`clk_ignore_unused`, with NixOS's default initrd modules, and with TPM support left on.
+1. Check whether kernel 7.3.4 already contains the fixes behind the `module_blacklist` mitigation. It is left to the system configuration, not this module.
+2. Test each "carried over" setting on the 83GH: boot without `pd_ignore_unused`/`clk_ignore_unused`, with NixOS's default initrd modules, and with TPM support left on.
