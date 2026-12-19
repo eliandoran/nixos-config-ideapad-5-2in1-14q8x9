@@ -6,7 +6,7 @@ The sound card is the ADSP's: the kernel driver `snd-x1e80100` builds it from th
 |---|---|
 | HDMI | Works (owner's report, 2026-11-16) |
 | Internal speakers | Work from boot when alsa-ucm-conf matches the topology (owner's report, 2026-11-16) |
-| Internal microphones | Do not work: the capture path runs but records silence (see Microphones) |
+| Internal microphones | Work with `modules/microphones.nix` (owner's report, 2026-12-18; see Microphones) |
 | Headphones, headset microphone, USB-C DisplayPort | Not tested |
 
 ## What the card needs

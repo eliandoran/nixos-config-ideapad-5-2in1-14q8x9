@@ -1,0 +1,158 @@
+# NixOS on the Lenovo IdeaPad 5 2-in-1 14Q8X9 (83GH)
+
+A NixOS module for one laptop: the Lenovo IdeaPad 5 2-in-1 14Q8X9, machine type 83GH, a Snapdragon X Plus (X1P42100) convertible. Import it into your system configuration and the machine boots, with as much of its hardware working as is known how to make work.
+
+This is early work. Everything here was found and tested on one unit, and much of the hardware support is unmerged kernel patches. Read [Safety](#safety) before turning on the optional parts.
+
+## What works
+
+| Hardware | Status | Needs |
+|---|---|---|
+| Panel, keyboard, touchpad, NVMe, USB | Works | nothing |
+| Webcam | Works ([docs/camera.md](docs/camera.md)) | nothing |
+| Fingerprint reader | Works with stock fprintd ([docs/fingerprint.md](docs/fingerprint.md)) | `services.fprintd.enable` |
+| Wi-Fi, Bluetooth | Work | nothing |
+| Battery and charger status | Works | [firmware](#firmware) |
+| GPU acceleration | Works | [firmware](#firmware) |
+| Speakers, HDMI audio | Work ([docs/audio.md](docs/audio.md)) | [firmware](#firmware) |
+| Internal microphones | Work ([docs/audio.md](docs/audio.md)) | [firmware](#firmware) |
+| Headphone jack, USB-C DisplayPort | Not tested | [firmware](#firmware) |
+| Full brightness range, 10 bits per colour on the panel | Works ([docs/display.md](docs/display.md)) | `kernel.fixes` |
+| Suspend on closing the lid | Works ([docs/lid-switch.md](docs/lid-switch.md)) | `kernel.fixes` |
+| Fn layer, Fn lock, keyboard backlight | Works ([docs/fn-keys.md](docs/fn-keys.md), [docs/keyboard-backlight.md](docs/keyboard-backlight.md)) | `kernel.fixes` |
+| Microphone mute, airplane mode and star keys | Work ([docs/fn-keys.md](docs/fn-keys.md)) | `kernel.fixes` |
+| Fan speed and embedded controller temperatures | Readable through hwmon ([docs/thermals.md](docs/thermals.md)) | `kernel.fixes` |
+| Screen rotation | Works ([docs/sensors.md](docs/sensors.md)) | `sensors.enable` and the [sensor files](#sensors) |
+| Tablet mode (GNOME's on-screen keyboard and auto-rotation) | Works ([docs/sensors.md](docs/sensors.md)) | `sensors.enable` and `kernel.fixes` |
+
+Known problems:
+
+- **Hardware video decoding is off.** The decoder works, but with its driver loaded the display controller hangs at boot in most boots, so `qcom_iris` is blacklisted ([docs/video.md](docs/video.md)).
+- **Linux never slows the CPU for heat.** It throttles only the GPU and leaves the rest to the firmware ([docs/thermals.md](docs/thermals.md)).
+- **The fan modes Lenovo's Windows software offers** have no Linux equivalent yet.
+
+## Using it
+
+Add the flake to your system flake and import the module:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    ideapad-83gh = {
+      url = "github:eliandoran/nixos-config-ideapad-5-2in1-14q8x9";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    { nixpkgs, ideapad-83gh, ... }:
+    {
+      nixosConfigurations.laptop = nixpkgs.lib.nixosSystem {
+        modules = [
+          ideapad-83gh.nixosModules.default
+          { nixpkgs.hostPlatform = "aarch64-linux"; }
+          ./configuration.nix
+        ];
+      };
+    };
+}
+```
+
+Importing it sets what every 83GH needs: the platform settings, the 83GH device tree and the audio setup. The kernel is nixpkgs' `linux_latest`, from the binary cache. Everything else is an option, off by default:
+
+| Option | What it does |
+|---|---|
+| `hardware.ideapad-83gh.firmware` | Path to the Lenovo firmware taken from your Windows install. See [Firmware](#firmware). |
+| `hardware.ideapad-83gh.kernel.fixes` | Kernel patches and an embedded controller driver that mainline lacks. The kernel is then built on your machine. |
+| `hardware.ideapad-83gh.kernel.trim` | Leaves drivers for hardware this laptop cannot have out of that build, to make it faster ([docs/kernel-build.md](docs/kernel-build.md)). Only worth it with `kernel.fixes`. |
+| `hardware.ideapad-83gh.sensors.enable` | The accelerometers and screen rotation. See [Sensors](#sensors). |
+| `hardware.ideapad-83gh.tabletMode.enable` | The tablet-mode switch. On by default when both `sensors.enable` and `kernel.fixes` are on. |
+
+The system builds and boots without the firmware and sensor files. It only loses the features that need them.
+
+### Firmware
+
+The DSP and GPU firmware is signed by Lenovo for this model, and its licence does not allow redistributing it. You copy it from the laptop's own Windows install. With the Windows partition mounted (GNOME Files unlocks BitLocker with the recovery key):
+
+```sh
+nix run github:eliandoran/nixos-config-ideapad-5-2in1-14q8x9#extract-firmware -- /run/media/$USER/Windows ./firmware
+```
+
+The script reads only the Windows partition. Then, in your configuration:
+
+```nix
+hardware.ideapad-83gh.firmware = ./firmware;
+```
+
+That commits the firmware to your configuration's repository. If that repository is public, see [docs/firmware.md](docs/firmware.md) for a way to keep the files out of it.
+
+### Sensors
+
+The accelerometers sit behind the audio DSP's sensor core, which needs its configuration files from Windows and a file server for the DSP. Save your work first (see [Safety](#safety)), then:
+
+```sh
+sudo nix run github:eliandoran/nixos-config-ideapad-5-2in1-14q8x9#extract-sensors -- /run/media/$USER/Windows /var/lib/ideapad-83gh/sensors
+```
+
+```nix
+hardware.ideapad-83gh.sensors.enable = true;
+```
+
+Reboot. `monitor-sensor --accel` should print an orientation. [docs/sensors.md](docs/sensors.md) explains each step.
+
+## Installing
+
+This repository has no installer image yet. Getting a first NixOS onto the laptop is up to you. These are the things the machine imposes on the boot setup, all in [docs/boot-loader.md](docs/boot-loader.md):
+
+- **The boot entry was made from Windows** with `bcdedit`. Linux can write EFI variables on this machine, but creating a boot entry from Linux has not been tested here.
+- **The entry's name matters.** The BIOS turns on the keyboard's Fn layer only for an entry whose name contains `Windows Boot Manager` or `NVMe`. With `kernel.fixes` on, the embedded controller driver turns it on anyway.
+- **The EFI system partition is shared with Windows**, and systemd-boot updates fail there unless you set `boot.loader.systemd-boot.graceful = true`.
+
+## Safety
+
+Mistakes on this machine freeze or reset it.
+
+- **Anything that talks to the audio DSP can crash it, and a crash freezes the laptop.** That includes the sensor file server that `sensors.enable` starts. It will not start again after a crash in the same boot, but save your work before turning it on for the first time.
+- **Never stop or restart the ADSP** through `/sys/class/remoteproc`. That resets the SoC.
+- **Be careful with EFI variables.** Linux's writes persist, and a wrong boot entry or boot order can leave the machine unable to start either system.
+
+## Documentation
+
+Each file in [docs/](docs/) covers one part of the hardware: what is known, how it is known (measured on the machine, read from firmware or source, or inferred), and what is left to do.
+
+[Platform settings](docs/platform-settings.md) ·
+[Boot loader](docs/boot-loader.md) ·
+[Firmware](docs/firmware.md) ·
+[Display](docs/display.md) ·
+[Audio](docs/audio.md) ·
+[Sensors and tablet mode](docs/sensors.md) ·
+[Lid switch](docs/lid-switch.md) ·
+[Fn keys](docs/fn-keys.md) ·
+[Keyboard backlight](docs/keyboard-backlight.md) ·
+[Thermals](docs/thermals.md) ·
+[Charging](docs/charging.md) ·
+[CPU boost](docs/cpu.md) ·
+[Camera](docs/camera.md) ·
+[Video decoding](docs/video.md) ·
+[Fingerprint reader](docs/fingerprint.md) ·
+[Kernel build](docs/kernel-build.md)
+
+## Credits
+
+This builds on other people's work:
+
+- [Jens Glathe](https://github.com/jglathe/linux_ms_dev_kit) wrote the 83GH device tree, which is fetched unmodified.
+- [György Kurucz's x1e-nixos-config](https://github.com/kuruczgy/x1e-nixos-config) is where the platform settings come from.
+- [Fady Ackad's Surface Pro 11 work](https://github.com/FadyAckad/fedora-linux-surface-pro-11) and [hexagonrpc fork](https://github.com/FadyAckad/hexagonrpc) made the sensors possible.
+- The DisplayPort HDR series comes from its upstream authors and is fetched from the kernel mailing list archive.
+
+## Licence
+
+[MIT](LICENSE), except for:
+
+- the embedded controller driver in [modules/kernel-fixes/embedded-controller/driver/](modules/kernel-fixes/embedded-controller/driver/), which is GPL-2.0-only, as a kernel module;
+- the kernel patches in [modules/kernel-fixes/patches/](modules/kernel-fixes/patches/), which are GPL-2.0, like the kernel files they change;
+- [docs/sensors/libssc-probe.patch](docs/sensors/libssc-probe.patch), which is under the licence of the libssc files it changes.
+
+Code fetched from other projects keeps its own licence.

@@ -38,7 +38,7 @@ The script takes, for each package, the folder whose INF declares the highest `D
 From WSL on the laptop, with Nix:
 
 ```sh
-nix run github:<this repository>#extract-firmware -- /mnt/c ./firmware
+nix run github:eliandoran/nixos-config-ideapad-5-2in1-14q8x9#extract-firmware -- /mnt/c ./firmware
 ```
 
 The script is plain bash with coreutils and sed, so without Nix `bash tools/extract-firmware.sh /mnt/c ./firmware` works as well.

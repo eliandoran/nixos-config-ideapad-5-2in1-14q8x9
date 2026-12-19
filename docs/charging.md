@@ -12,7 +12,7 @@ While the battery charges from below about 85 %, Windows drops every CPU core to
    - The controller raises event `0x9E`. The firmware answers by setting the passive trip point of thermal zone TZ43 to 0 °C. No real temperature is below that, so Windows throttles the CPUs and the GPU to the floor and keeps them there until the controller sends `0x9F`. The handlers are **read**, the throttling **measured**.
    - It is not heat, and it is not the charger running out of power. **Measured.**
    - Linux has no ACPI here and nothing handles the controller's events, so this path cannot slow Linux. **Inferred.** Whether the clock drops under Linux for another reason is not known.
-2. **The battery gauge's readings arrive corrupted during fast charging.** Single bits read 1 that should be 0: 45.5 V for 12.8 V, 367 Wh for 40 Wh, 50 °C for 37 °C. **Measured.** The values come from the ADSP, which serves Linux too, and the kernel driver passes them on unchecked (**read**). Linux shows them as well: 678 % on 2026-12-18. **Measured.**
+2. **The battery gauge's readings arrive corrupted during fast charging.** Single bits read 1 that should be 0: 45.5 V for 12.8 V, 367 Wh for 40 Wh, 50 °C for 37 °C. **Measured.** The values come from the ADSP, which serves Linux too, and the kernel driver passes them on unchecked (**read**). Linux shows them as well: 678 % on 2026-12-18. **Measured.** The owner takes this fault to be specific to their unit, not to the 83GH (**reported**; see the cause below), so the README does not list it as a known problem.
 
 Two findings help elsewhere:
 
