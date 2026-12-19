@@ -56,7 +56,7 @@ nix build .#docs    # the documentation site (Zensical, --strict), in result/
 nix develop -c zensical serve   # preview the documentation while editing it
 ```
 
-The documentation in `docs/` is also a Zensical site, configured in `zensical.toml`. A new page goes into its `nav` and onto `docs/index.md`. Keep to plain Markdown: the configuration leaves out extensions that would rewrite the notes' text (smart symbols, `^`, `~`, `==`).
+The documentation in `docs/` is also a Zensical site, configured in `zensical.toml`. A new page goes into its `nav` and onto `docs/index.md`. Keep to plain Markdown: the configuration leaves out extensions that would rewrite the notes' text (smart symbols, `^`, `~`, `==`). Zensical's Markdown is stricter than GitHub's: indent anything nested in a list item (sub-lists, tables, code blocks, paragraphs) by 4 spaces per level, and put a blank line before a list that follows a paragraph. Refer to another page with a relative link, ``[`docs/thermals.md`](thermals.md)``, and to another project's file with a link to it on its forge.
 
 There are no unit tests. Everything is validated by evaluating, building, and booting on the laptop.
 

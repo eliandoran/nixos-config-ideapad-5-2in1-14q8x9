@@ -9,14 +9,14 @@ Claims are marked **measured** (observed on the machine), **read** (from the liv
 While the battery charges from below about 85 %, Windows drops every CPU core to 710 MHz, the lowest clock step. Two separate faults turned up. In the tests, both showed only while the battery took a high charge current.
 
 1. **The clock drop is requested by the embedded controller and carried out by Windows through ACPI.**
-   - The controller raises event `0x9E`. The firmware answers by setting the passive trip point of thermal zone TZ43 to 0 °C. No real temperature is below that, so Windows throttles the CPUs and the GPU to the floor and keeps them there until the controller sends `0x9F`. The handlers are **read**, the throttling **measured**.
-   - It is not heat, and it is not the charger running out of power. **Measured.**
-   - Linux has no ACPI here and nothing handles the controller's events, so this path cannot slow Linux. **Inferred.** Whether the clock drops under Linux for another reason is not known.
+    - The controller raises event `0x9E`. The firmware answers by setting the passive trip point of thermal zone TZ43 to 0 °C. No real temperature is below that, so Windows throttles the CPUs and the GPU to the floor and keeps them there until the controller sends `0x9F`. The handlers are **read**, the throttling **measured**.
+    - It is not heat, and it is not the charger running out of power. **Measured.**
+    - Linux has no ACPI here and nothing handles the controller's events, so this path cannot slow Linux. **Inferred.** Whether the clock drops under Linux for another reason is not known.
 2. **The battery gauge's readings arrive corrupted during fast charging.** Single bits read 1 that should be 0: 45.5 V for 12.8 V, 367 Wh for 40 Wh, 50 °C for 37 °C. **Measured.** The values come from the ADSP, which serves Linux too, and the kernel driver passes them on unchecked (**read**). Linux shows them as well: 678 % on 2026-12-18. **Measured.** The owner takes this fault to be specific to their unit, not to the 83GH (**reported**; see the cause below), so the README does not list it as a known problem.
 
 Two findings help elsewhere:
 
-- **The embedded controller's interrupt is TLMM GPIO 66.** It was the missing piece in `docs/fn-keys.md` and `docs/keyboard-backlight.md`. See [The interrupt pin](#the-interrupt-pin).
+- **The embedded controller's interrupt is TLMM GPIO 66.** It was the missing piece in [`docs/fn-keys.md`](fn-keys.md) and [`docs/keyboard-backlight.md`](keyboard-backlight.md). See [The interrupt pin](#the-interrupt-pin).
 - **The controller sends its charging events only in its host mode**, the same switch that runs the Fn layer. Windows started through systemd-boot does not get it, and was not throttled. See [The link to the Fn layer](#the-link-to-the-fn-layer).
 
 ## The clock drop
@@ -65,7 +65,7 @@ The log goes back to 2026-09-12 and has 19 engagements and 18 releases. **Measur
 - **On the charger, it usually ends near 80 %.** Most releases without unplugging came at an estimated 78 to 87 %, which matches the owner's "below 85 % or so". The estimates extrapolate from the charge at plug-in and are **inferred**. Today it ended at 75 %.
 - **It depends on the charge at plug-in, and is not certain even then.** Counting sessions on the charger with at least 3 min of use, 13 of the 19 that began below 80 % were throttled, and none of the 15 that began above.
 
-**The condition, from the controller's firmware** (1.32; `docs/fn-keys.md` has how it was read). **Read.** With the host mode on, and while a flag that looks like external power is set, the controller regularly multiplies the battery's current by its voltage:
+**The condition, from the controller's firmware** (1.32; [`docs/fn-keys.md`](fn-keys.md) has how it was read). **Read.** With the host mode on, and while a flag that looks like external power is set, the controller regularly multiplies the battery's current by its voltage:
 
 - It sends `0x9E` when the result reaches 79 W or the current reaches 7.0 A.
 - It sends `0x9F` once the result is below 51 W or the current is 5.0 A or less.
@@ -94,7 +94,7 @@ What the throttle is for is not stated anywhere. Keeping the total draw within t
 
 ### A second, ordinary throttle
 
-The same load test also showed TZ39 at work, the case-temperature zone `docs/thermals.md` describes. **Measured** on the charger:
+The same load test also showed TZ39 at work, the case-temperature zone [`docs/thermals.md`](thermals.md) describes. **Measured** on the charger:
 
 - Its trip was 59.85 °C, the balanced-mode value on external power. It was reached 15 s into the load.
 - The limit went down to 79 % in small steps. The clock fell to 2976 MHz and then 2707 MHz, and recovered within a minute of the load ending.
@@ -150,15 +150,15 @@ The tables give the controller's interrupt as pin `0x140` of the GPIO controller
 
 - Pins from `0x40` up in steps of `0x40` index the list of interrupts in the GPIO controller's `_CRS`. `0x140` is entry 5, GSI `0x2F8`, which is SPI 728. **Read**; the indexing rule is **inferred** and checked below.
 - Mainline's `qcom,pdc-ranges` in `hamoa.dtsi` puts SPI 728 at PDC pin 142, and `x1e80100_pdc_map` in `pinctrl-x1e80100.c` puts PDC pin 142 at **GPIO 66**. **Read.**
-- **Check:** the same steps for the lid's virtual pin, `0x340`, give SPI 724, PDC pin 138 and GPIO 92, which is the lid's pin as measured in `docs/lid-switch.md`.
+- **Check:** the same steps for the lid's virtual pin, `0x340`, give SPI 724, PDC pin 138 and GPIO 92, which is the lid's pin as measured in [`docs/lid-switch.md`](lid-switch.md).
 - **Support:** Qualcomm's reference laptop has its controller at the same address `0x76`, with `interrupts-extended = <&tlmm 66 IRQ_TYPE_EDGE_FALLING>` (`x1-crd.dtsi`). The ThinkPad T14s uses GPIO 66 as well. **Read.**
-- **Confirmed** on 2026-12-17 under Linux: with GPIO 66 claimed as an input, one press of an event key gave a train of edges on it (`docs/fn-keys.md`, The events). **Measured.**
+- **Confirmed** on 2026-12-17 under Linux: with GPIO 66 claimed as an input, one press of an event key gave a train of edges on it ([`docs/fn-keys.md`, The events](fn-keys.md#the-events)). **Measured.**
 
 The 83GH device tree does not mention GPIO 66. On both of those boards GPIO 65 is the controller's **reset** line, and both reserve it. The 83GH tree does not reserve it. Do not request or drive GPIO 65.
 
 ## The link to the Fn layer
 
-The controller sends `0x9E` and `0x9F` only while its host mode is on. That is the mode that also runs the Fn layer, and the BIOS switches it on only for boot entries with a matching name (`docs/fn-keys.md`). **Read.** The Windows logs agree. **Measured**:
+The controller sends `0x9E` and `0x9F` only while its host mode is on. That is the mode that also runs the Fn layer, and the BIOS switches it on only for boot entries with a matching name ([`docs/fn-keys.md`](fn-keys.md)). **Read.** The Windows logs agree. **Measured**:
 
 | Windows started | Charging sessions begun below 80 %, with use | Throttled |
 |---|---|---|
@@ -172,9 +172,9 @@ So the throttle and the Fn layer come and go together. A Windows started through
 
 ## What Linux does with this
 
-- **The throttle.** There is no ACPI, no TZ43 and no handler for `0x9E`. `docs/thermals.md` has no Linux zone bound to the CPUs. If the clock does drop under Linux, the cause is elsewhere:
-  - the firmware's own limits, which reach Linux as SCMI limit notifications and lower `scaling_max_freq`;
-  - the ADSP, whose charging firmware has a component that works out CPU and GPU power budgets from the charger, the battery and the system load. **Read**, from its strings; whether it acts on this machine is not known.
+- **The throttle.** There is no ACPI, no TZ43 and no handler for `0x9E`. [`docs/thermals.md`](thermals.md) has no Linux zone bound to the CPUs. If the clock does drop under Linux, the cause is elsewhere:
+    - the firmware's own limits, which reach Linux as SCMI limit notifications and lower `scaling_max_freq`;
+    - the ADSP, whose charging firmware has a component that works out CPU and GPU power budgets from the charger, the battery and the system load. **Read**, from its strings; whether it acts on this machine is not known.
 - **The readings.** `qcom_battmgr` has no plausibility checks. **Read**, in mainline. `energy_now`, `voltage_now`, `power_now` and `temp` are passed through. The battery has no `capacity` file on this machine. UPower computes the percentage as 100 × `energy_now` / `energy_full` and hands it to the desktop without clamping it. **Measured.**
 
 ### Seen under Linux
@@ -194,42 +194,42 @@ This is the same bit 15 as on Windows ([What goes wrong](#what-goes-wrong)). Aft
 
 In order of value. Test with the battery **below about 70 %** and the charger in: above that, the current tapers and neither fault shows.
 
-1. **Does the clock drop?** Measure it as in `docs/cpu.md`, since the sysfs readouts are not reliable: on battery, then 10 s, 1 min and 5 min after plugging in.
+1. **Does the clock drop?** Measure it as in [`docs/cpu.md`](cpu.md), since the sysfs readouts are not reliable: on battery, then 10 s, 1 min and 5 min after plugging in.
 
-   ```sh
-   sudo perf stat -e cycles,task-clock taskset -c 4 bash -c 'i=0; while (( i < 3000000 )); do (( i++ )); done'
-   grep . /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq
-   ```
+    ```sh
+    sudo perf stat -e cycles,task-clock taskset -c 4 bash -c 'i=0; while (( i < 3000000 )); do (( i++ )); done'
+    grep . /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq
+    ```
 
-   About 3.24 GHz each time means Linux is not affected. About 0.71 GHz means a firmware path; then compare `scaling_max_freq` before and after.
+    About 3.24 GHz each time means Linux is not affected. About 0.71 GHz means a firmware path; then compare `scaling_max_freq` before and after.
 
 2. **Are the battery readings corrupted?** This only reads sysfs. Let it run for 10 minutes of charging.
 
-   ```sh
-   cd /sys/class/power_supply/qcom-battmgr-bat
-   while sleep 5; do
-     echo "$(date +%T) $(cat status energy_now energy_full voltage_now power_now temp | tr '\n' ' ')"
-   done | tee ~/battery.log
-   ```
+    ```sh
+    cd /sys/class/power_supply/qcom-battmgr-bat
+    while sleep 5; do
+      echo "$(date +%T) $(cat status energy_now energy_full voltage_now power_now temp | tr '\n' ' ')"
+    done | tee ~/battery.log
+    ```
 
-   Look for `energy_now` above `energy_full`, `voltage_now` above 13.5 V, or a `temp` of about 249 while the neighbouring readings are near 370. Each read queries the ADSP, as any desktop's battery indicator does.
+    Look for `energy_now` above `energy_full`, `voltage_now` above 13.5 V, or a `temp` of about 249 while the neighbouring readings are near 370. Each read queries the ADSP, as any desktop's battery indicator does.
 
-3. **Is the fault in the gauge or in the ADSP's link to it?** The controller reports the battery by its own route, in registers the manufacturing interface names (`docs/thermals.md`): `0xC5` remaining energy, `0xC6` voltage, `0xC7` current, `0xC9` temperature, two bytes each. For the voltage:
+3. **Is the fault in the gauge or in the ADSP's link to it?** The controller reports the battery by its own route, in registers the manufacturing interface names ([`docs/thermals.md`](thermals.md)): `0xC5` remaining energy, `0xC6` voltage, `0xC7` current, `0xC9` temperature, two bytes each. For the voltage:
 
-   ```sh
-   sudo i2ctransfer -y 2 w1@0x76 0xc6 r2
-   ```
+    ```sh
+    sudo i2ctransfer -y 2 w1@0x76 0xc6 r2
+    ```
 
-   - If these stay sane while the ADSP's values jump, the gauge is fine, and the fault is on the ADSP's side.
-   - Units and byte order are not known; compare against a good ADSP reading first.
-   - Never write to `0xC0`. It sets the battery mode, which includes ship mode.
+    - If these stay sane while the ADSP's values jump, the gauge is fine, and the fault is on the ADSP's side.
+    - Units and byte order are not known; compare against a good ADSP reading first.
+    - Never write to `0xC0`. It sets the battery mode, which includes ship mode.
 
 ## If a fix is wanted
 
 None of this is written yet.
 
-- **Handling the controller's interrupt.** Done in the embedded controller driver, with the interrupt in this flake's overlay (`docs/fn-keys.md`, The events). It reads `0x00` until the queue is empty on each interrupt and once when it binds.
-- **`0x9E` and `0x9F`.** These appear only if the host mode is turned on (`docs/fn-keys.md`). The driver turns it on, takes these events off the queue and ignores them. **Do not copy the 0 °C trip**: it would bring the Windows fault to Linux.
+- **Handling the controller's interrupt.** Done in the embedded controller driver, with the interrupt in this flake's overlay ([`docs/fn-keys.md`, The events](fn-keys.md#the-events)). It reads `0x00` until the queue is empty on each interrupt and once when it binds.
+- **`0x9E` and `0x9F`.** These appear only if the host mode is turned on ([`docs/fn-keys.md`](fn-keys.md)). The driver turns it on, takes these events off the queue and ignores them. **Do not copy the 0 °C trip**: it would bring the Windows fault to Linux.
 - **The battery readings.** A filter in `qcom_battmgr` could drop values that are impossible for the pack, but bits 7 to 10 give believable errors, so it would need to compare with the previous reading too. Before patching, run test 2 to see how often it happens under Linux. The proper fix is in the hardware or the ADSP firmware.
 
 ## For the owner
@@ -242,6 +242,6 @@ None of this is written yet.
 - **Clock, limits and throttle reasons**: the Windows performance counters `Processor Information` and `Thermal Zone Information`, every second.
 - **Power**: the `Energy Meter` counters for the USB input, the whole system and the two CPU clusters. Charge power is the input minus the system, so it includes the charger circuit's losses. It served as the reference while the gauge could not be trusted.
 - **Battery**: `root\WMI` `BatteryStatus` every 250 ms, and the battery's own device interface for the temperature.
-- **ACPI**: the live DSDT from the registry, decompiled with `iasl` (`docs/keyboard-backlight.md`).
+- **ACPI**: the live DSDT from the registry, decompiled with `iasl` ([`docs/keyboard-backlight.md`](keyboard-backlight.md)).
 - **History**: the Windows event logs. Other drops of external power on 2026-12-16 were the owner replugging, not a fault.
 - All of it ran without elevation. Nothing on the machine was changed. Two of the CPU loads during the test were the measurement's own: a file search at 14:22 and the 40 s load test at 14:38.

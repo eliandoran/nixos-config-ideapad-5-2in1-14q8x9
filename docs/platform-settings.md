@@ -20,7 +20,7 @@ It boots on its own. The owner's system configuration imports this flake and not
 | `pd_ignore_unused`, `clk_ignore_unused` | keep firmware-enabled power domains and clocks on | carried over; booting without them was not tried |
 | `boot.initrd.includeDefaultModules = false` | only the listed modules go into the initrd | carried over; upstream needed it for its own kernel build, the stock kernel may not |
 | 15 initrd modules (below) | disk, keyboard, panel and USB in stage 1 | each is loaded on the running machine (`lsmod`) or built into the stock kernel |
-| `qcom_iris` blacklisted | upstream for kernel crashes on the X1E80100; here because with it loaded the display controller hangs on the internal panel | measured: 12 of 15 boots with it loaded hung, none of 8 without it (`docs/video.md`) |
+| `qcom_iris` blacklisted | upstream for kernel crashes on the X1E80100; here because with it loaded the display controller hangs on the internal panel | measured: 12 of 15 boots with it loaded hung, none of 8 without it ([`docs/video.md`](video.md)) |
 | `systemd.tpm2.enable = false`, also in the initrd | upstream saw a 90 s boot stall waiting for a TPM that has no driver | carried over; the stall was not reproduced here, but the kernel logs "No TPM chip found" |
 
 Initrd modules, by purpose:
@@ -52,7 +52,7 @@ Not part of x1e-nixos-config:
 
 - The device tree itself, which is not in mainline, and five more initrd modules that this model needs and upstream's list lacks. Both are in `modules/device-tree.nix`.
 - `rtc_pm8xxx` in the initrd, in `modules/platform.nix`. It drives the PMIC's real-time clock, the only one on the machine, and the kernel sets the system clock from it when it registers. As a module loaded after the initrd it registered about 6 s into boot, so the kernel lines before that went into the journal with a wrong date (measured, kernel 7.3.4). With it in the initrd the clock is set in stage 1 instead (expected, not yet booted).
-- A boot loader. This flake does not set one. With systemd-boot on the ESP that Windows uses, updates need `boot.loader.systemd-boot.graceful = true` (`docs/boot-loader.md`).
+- A boot loader. This flake does not set one. With systemd-boot on the ESP that Windows uses, updates need `boot.loader.systemd-boot.graceful = true` ([`docs/boot-loader.md`](boot-loader.md)).
 
 ## How to check a change to the module
 

@@ -30,7 +30,7 @@ Without the kernel fix, opening the lid is detected and closing it is not, so cl
 
 So the PDC on this chip appears to catch only the rising edge of a both-edges request. **Inferred** from the measurements and the code; not confirmed against documentation.
 
-A second PDC pin behaves the same. GPIO 95, the tablet indicator (`docs/sensors.md`), was claimed from user space for both edges on 2026-12-18 while its level was polled: six level changes gave three interrupts, all rising. **Measured.**
+A second PDC pin behaves the same. GPIO 95, the tablet indicator ([`docs/sensors.md`](sensors.md)), was claimed from user space for both edges on 2026-12-18 while its level was polled: six level changes gave three interrupts, all rising. **Measured.**
 
 ## The fix
 
@@ -55,14 +55,14 @@ Booted on 2026-12-18, **measured**:
 - One close and open of the lid raised two interrupts on GPIO 92. logind logged "Lid closed." and suspended; the kernel entered suspend (`deep`) a second later, and the suspend counted as successful.
 - The laptop slept for 14 s and resumed at the moment logind logged "Lid opened.". That the lid woke it is **inferred** from that timing.
 - Folding to tablet in the same boot did not suspend it: logind logged no lid event before that close.
-- GPIO 95, the tablet indicator, raised interrupts on both edges too (`docs/sensors.md`).
+- GPIO 95, the tablet indicator, raised interrupts on both edges too ([`docs/sensors.md`](sensors.md)).
 
 Not tested: a longer sleep, and the lid with an external monitor or on mains, where logind's other lid settings apply.
 
 Effects to keep in mind:
 
 - It changes how every both-edges wakeup GPIO is handled on every X1E80100 and X1P42100 machine, not only the lid. Those were presumably losing the same edge, but this is untested beyond reasoning.
-- The tablet-mode switch on GPIO 95 depends on it (`docs/sensors.md`).
+- The tablet-mode switch on GPIO 95 depends on it ([`docs/sensors.md`](sensors.md)).
 - If it works, it is a candidate for upstream (linux-arm-msm, pinctrl maintainers), where it would need testing on an X1E80100 machine too.
 
 ## How to verify

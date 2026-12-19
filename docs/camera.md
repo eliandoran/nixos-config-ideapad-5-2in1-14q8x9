@@ -10,7 +10,7 @@ The built-in webcam works with the stock kernel and needs nothing from this flak
 
 ## Why this one is easy
 
-Many Snapdragon X laptops connect a MIPI sensor (often an OmniVision `ov02c10` or `ov02e10`) to the SoC's camera subsystem (CAMSS). Using such a sensor needs the CAMSS and sensor drivers, device tree nodes and libcamera's software image processing, and support for it is still partial. The 83GH does not use that path. Its camera module has its own image processor and sits on a USB 2.0 port of the SoC. This is why `docs/platform-settings.md` leaves out the libcamera tuning file for `ov02c10`.
+Many Snapdragon X laptops connect a MIPI sensor (often an OmniVision `ov02c10` or `ov02e10`) to the SoC's camera subsystem (CAMSS). Using such a sensor needs the CAMSS and sensor drivers, device tree nodes and libcamera's software image processing, and support for it is still partial. The 83GH does not use that path. Its camera module has its own image processor and sits on a USB 2.0 port of the SoC. This is why [`docs/platform-settings.md`](platform-settings.md) leaves out the libcamera tuning file for `ov02c10`.
 
 ## The hardware
 

@@ -12,7 +12,7 @@ Each claim is marked **measured** (observed on the machine), **read** (taken fro
 - Getting them needs a file server for the DSP with write support. The stock `hexagonrpcd` 0.4.0 crashes the ADSP, and an ADSP crash freezes this machine. **Measured, twice.** nixpkgs' 0.5.0 still has no write path. **Read**, from its source.
 - Packaged: the file server starts at boot, and `iio-sensor-proxy` reports the display's orientation correctly in all four directions. **Measured**, over two boots.
 - Lenovo's hinge-angle sensor on the DSP works once it gets its own request (message 512 with the two rigid bodies). It reports the hinge angle and the posture (laptop, flat, tablet, stand, tent) as on-change events. **Measured.**
-- With the embedded controller in its host mode (`docs/fn-keys.md`) the posture also reaches the kernel's side with no hinge subscriber: the DSP puts the posture code on three GPIOs, the controller copies it to its posture register, drives the slate pin (GPIO 95) and sends an event. Without the host mode none of that happens. **Measured**; see [With the host mode on](#with-the-host-mode-on).
+- With the embedded controller in its host mode ([`docs/fn-keys.md`](fn-keys.md)) the posture also reaches the kernel's side with no hinge subscriber: the DSP puts the posture code on three GPIOs, the controller copies it to its posture register, drives the slate pin (GPIO 95) and sends an event. Without the host mode none of that happens. **Measured**; see [With the host mode on](#with-the-host-mode-on).
 - The embedded controller has one status bit that is set at the full fold. **Measured.**
 - Packaged: tablet mode, as a `SW_TABLET_MODE` switch on GPIO 95 in the device tree (`modules/tablet-mode.nix`). It needs the file server, the host mode and a kernel fix for interrupts on both edges. GNOME rotates the screen, offers the on-screen keyboard and ignores the keyboard with it. **Measured**, over one boot.
 - Not done: suspend with the sensors on, the gyroscopes, any light or proximity sensor.
@@ -39,15 +39,15 @@ Warn whoever is at the keyboard, and have them save their work, before anything 
 
 1. Mount the Windows partition (GNOME Files unlocks BitLocker with the recovery key and mounts it under `/run/media/$USER/`), then build the served tree. It reads only the Windows partition and writes only the destination, which must be empty or not exist:
 
-   ```sh
-   sudo nix run .#extract-sensors -- /run/media/$USER/Windows /var/lib/ideapad-83gh/sensors
-   ```
+    ```sh
+    sudo nix run .#extract-sensors -- /run/media/$USER/Windows /var/lib/ideapad-83gh/sensors
+    ```
 
 2. Turn the module on and reboot. Save your work first: the first attach happens during boot.
 
-   ```nix
-   hardware.ideapad-83gh.sensors.enable = true;
-   ```
+    ```nix
+    hardware.ideapad-83gh.sensors.enable = true;
+    ```
 
 3. Check: `systemctl status ideapad-83gh-sensors` shows it running, with only the three refusals listed under step 3 below in its log, and `monitor-sensor --accel` (from `iio-sensor-proxy`) prints an orientation.
 
@@ -218,7 +218,7 @@ While it ran with the controller's host mode off, GPIO 95 stayed low, and the em
 - **It needs no hinge subscriber.** The second run, with the client stopped, gave the same pins, register, GPIO 95 and events. So did a later boot in which nothing ever subscribed to the hinge sensor ([Tablet mode](#tablet-mode)). Nor does it need `iio-sensor-proxy` reading the accelerometer: with the proxy stopped as well, so that the sensor core had no client at all, the pins, the register and GPIO 95 followed two folds as before. **Measured** on 2026-12-18.
 - GPIO 174, the `hingeangle` entry's pin, stayed low throughout.
 
-So with the host mode, tablet mode can reach the kernel with nothing of ours in user space, from GPIO 95 or from event `0x87` and register `0x0A`. Two things stand between GPIO 95 and a plain `gpio-keys` switch. The pin is one of those routed through the PDC (**read**, `x1e80100_pdc_map`), where a both-edges interrupt loses the falling edge (`docs/lid-switch.md`), so the switch would turn on and never off. **Measured** on 2026-12-18: with the pin claimed from user space for both edges (libgpiod's `gpiomon`) and its level polled alongside, three folds to stand and back gave six level changes and three interrupts, all rising, at the moments the level went high. And the file server still has to run, since the pins come from the DSP's sensor core.
+So with the host mode, tablet mode can reach the kernel with nothing of ours in user space, from GPIO 95 or from event `0x87` and register `0x0A`. Two things stand between GPIO 95 and a plain `gpio-keys` switch. The pin is one of those routed through the PDC (**read**, `x1e80100_pdc_map`), where a both-edges interrupt loses the falling edge ([`docs/lid-switch.md`](lid-switch.md)), so the switch would turn on and never off. **Measured** on 2026-12-18: with the pin claimed from user space for both edges (libgpiod's `gpiomon`) and its level polled alongside, three folds to stand and back gave six level changes and three interrupts, all rising, at the moments the level went high. And the file server still has to run, since the pins come from the DSP's sensor core.
 
 ## Tablet mode
 
@@ -228,7 +228,7 @@ It rests on three things:
 
 - **The sensor file server**, so that the DSP's sensor core has its configuration and drives the posture pins.
 - **The embedded controller's host mode**, which the embedded controller driver sets. Only then does the controller turn the posture pins into GPIO 95 ([With the host mode on](#with-the-host-mode-on)).
-- **The both-edges fix** (`modules/kernel-fixes/wakeup-gpio-both-edges.nix`, `docs/lid-switch.md`), so that the pin's falling edge raises an interrupt too.
+- **The both-edges fix** (`modules/kernel-fixes/wakeup-gpio-both-edges.nix`, [`docs/lid-switch.md`](lid-switch.md)), so that the pin's falling edge raises an interrupt too.
 
 The controller does the filtering a client of the hinge sensor would have to do: it keeps the pin high through the false laptop reading at full fold. Flat counts as laptop.
 
@@ -275,7 +275,7 @@ Reached read-only with `i2cget` from i2c-tools. **Measured** unless marked.
 - I2C address `0x76` on the controller the device tree calls `i2c5` (`/dev/i2c-2` on the running system; check the bus number, it is not stable). The device tree has no node for it and no driver is bound.
 - Registers are read as SMBus byte data. The firmware reads a few as longer blocks. (**Read.**)
 - `0x00`: pending event, read to dequeue. `0x04`: sub-event for event 4. `0x0A`: posture mode. `0xB6`: status byte described above. (Meanings **read** from the ACPI tables; `0x0A` and `0xB6` values **measured**.)
-- Event 4 is a key event. Its sub-events and the keyboard backlight register (`0x08`) are in `docs/keyboard-backlight.md`. (**Read.**)
+- Event 4 is a key event. Its sub-events and the keyboard backlight register (`0x08`) are in [`docs/keyboard-backlight.md`](keyboard-backlight.md). (**Read.**)
 - It is not the controller of the X1E reference design or the Yoga Slim 7x: those use event register `0x05`, and their drivers will not fit. The 83HL's controller is different again (another address and protocol). (**Read.**)
 - Only reads were ever sent. Writing registers is unexplored and should stay that way without a reason.
 
@@ -283,7 +283,7 @@ The ACPI tables also describe a "laptop or slate indicator" on a GPIO (pin 95). 
 
 ## The probe
 
-`docs/sensors/libssc-probe.patch` is a diagnostic patch against libssc `main` (0.4.4, Codeberg, DylanVanAssche/libssc). It is not meant for packaging. It makes `ssccli --sensor accelerometer` take its behaviour from the environment:
+[`docs/sensors/libssc-probe.patch`](sensors/libssc-probe.patch) is a diagnostic patch against libssc `main` (0.4.4, Codeberg, DylanVanAssche/libssc). It is not meant for packaging. It makes `ssccli --sensor accelerometer` take its behaviour from the environment:
 
 | Variable | Effect |
 |---|---|
@@ -300,7 +300,7 @@ It also prints every event for the chosen sensor as `RAW ... msg_id=... <hex>`. 
 
 ## Lessons from the Surface Pro 11 packaging
 
-That project runs this stack daily on a related SoC. **Read**, from its `docs/sensors.md`. The module takes the udev start, the guard, the copy under `/var/lib` and the `fastrpc` group from it. The rest is not used yet:
+That project runs this stack daily on a related SoC. **Read**, from its [`docs/sensors.md`](https://github.com/FadyAckad/fedora-linux-surface-pro-11/blob/main/docs/sensors.md). The module takes the udev start, the guard, the copy under `/var/lib` and the `fastrpc` group from it. The rest is not used yet:
 
 - **Start from udev, not from a boot target.** `/dev/fastrpc-adsp` only appears once the ADSP has booted, 16 to 25 s into boot there. A udev rule on that node starts the file server through `SYSTEMD_WANTS`, and the attach follows about 0.6 s later. The same rule sets `IIO_SENSOR_PROXY_TYPE` to add `ssc-accel`, and the accelerometer mount matrix.
 - **A guard before every attach.** An `ExecCondition` helper refuses to start the file server once `crash detected in adsp` is in the boot's kernel log, and after 12 attaches in one boot. It has to be an `ExecCondition`: an `ExecStartPre` failure is retried until the start limit, and `RestartPreventExitStatus` covers only the main process.
@@ -321,7 +321,7 @@ In rough order of value:
 
 ## Sources
 
-- FadyAckad/fedora-linux-surface-pro-11, `docs/sensors.md` and `docs/tablet-mode.md`: the same sensor framework on the same SoC family, working, with the reasoning written down. The most useful reference by far.
+- FadyAckad/fedora-linux-surface-pro-11, [`docs/sensors.md`](https://github.com/FadyAckad/fedora-linux-surface-pro-11/blob/main/docs/sensors.md) and [`docs/tablet-mode.md`](https://github.com/FadyAckad/fedora-linux-surface-pro-11/blob/main/docs/tablet-mode.md): the same sensor framework on the same SoC family, working, with the reasoning written down. The most useful reference by far.
 - FadyAckad/hexagonrpc, branch `sp11-sensors`: the file server that worked.
 - linux-msm/hexagonrpc, issues 19 and 29, pull request 21: the read-only registry problem upstream.
 - mich-de/ubuntu-ideapad-slim5x-83hl: the sibling 83HL, including its sensor analysis and embedded controller notes.

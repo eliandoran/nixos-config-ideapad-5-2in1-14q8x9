@@ -91,15 +91,16 @@ Either way, the files end up in the system closure. Do not push it to a public b
 - **Not in the initrd.** The DSPs and the GPU request their firmware after switch-root: switch-root at 3.5 s, CDSP at 5.56 s, ADSP at 5.72 s, GPU microcode at 5.78 s. **Measured**, on kernel 7.3.4. The 83HL and x1e projects put the firmware into the initrd anyway.
 - **Which files are used.** Checked on 2026-11-16 against the running device tree, the boot log, and the source of the running kernel (7.3.4):
 
-  | File | Read by | Needed |
-  |---|---|---|
-  | `qcadsp8380.mbn`, `qccdsp8380.mbn` | `qcom_q6v5_pas`, at DSP start | yes: the boot log names both, and both DSPs are `running` |
-  | `adsp_dtbs.elf`, `cdsp_dtbs.elf` | `qcom_q6v5_pas`, before the image | yes: for X1E80100-family DSPs the driver always requests it and gives up on the DSP if it is missing |
-  | `qcdxkmsucpurwa.mbn` | `msm`, at GPU start | yes: a missing zap shader logs "Unable to load" and fails GPU start; neither happened |
-  | `qcvss8380_pa.mbn` | `qcom_iris`, at the first open of the video decoder or encoder | not while `qcom_iris` is blacklisted (`docs/video.md`); when it loaded, decodes through it worked. Without the file the devices appear but cannot be opened; boot is not affected |
-  | `*.jsn` | a userspace pd-mapper | no |
+    | File | Read by | Needed |
+    |---|---|---|
+    | `qcadsp8380.mbn`, `qccdsp8380.mbn` | `qcom_q6v5_pas`, at DSP start | yes: the boot log names both, and both DSPs are `running` |
+    | `adsp_dtbs.elf`, `cdsp_dtbs.elf` | `qcom_q6v5_pas`, before the image | yes: for X1E80100-family DSPs the driver always requests it and gives up on the DSP if it is missing |
+    | `qcdxkmsucpurwa.mbn` | `msm`, at GPU start | yes: a missing zap shader logs "Unable to load" and fails GPU start; neither happened |
+    | `qcvss8380_pa.mbn` | `qcom_iris`, at the first open of the video decoder or encoder | not while `qcom_iris` is blacklisted ([`docs/video.md`](video.md)); when it loaded, decodes through it worked. Without the file the devices appear but cannot be opened; boot is not affected |
+    | `*.jsn` | a userspace pd-mapper | no |
 
-  The `.jsn` files would only be read by a userspace pd-mapper, and none is installed or running (no `pd-mapper`, `tqftp` or `rmtfs`). The in-kernel `qcom_pd_mapper` is loaded and has a built-in table for `qcom,x1p42100` (**read**). Since the ADSP's charger and audio domains report in at every boot (**measured**), it is that table that answers. So neither the script nor the module takes them. Confirmed by a boot without them on 2026-11-16: both DSPs running, the charger and audio domains reported in, the battery reporting its energy, voltage and cycle count, the sound card and its speaker, microphone and HDMI devices present, and no kernel error that the previous boot (with the files) did not also log. **Measured.**
+    The `.jsn` files would only be read by a userspace pd-mapper, and none is installed or running (no `pd-mapper`, `tqftp` or `rmtfs`). The in-kernel `qcom_pd_mapper` is loaded and has a built-in table for `qcom,x1p42100` (**read**). Since the ADSP's charger and audio domains report in at every boot (**measured**), it is that table that answers. So neither the script nor the module takes them. Confirmed by a boot without them on 2026-11-16: both DSPs running, the charger and audio domains reported in, the battery reporting its energy, voltage and cycle count, the sound card and its speaker, microphone and HDMI devices present, and no kernel error that the previous boot (with the files) did not also log. **Measured.**
+
 - **Compressed.** NixOS compresses firmware with zstd, and the stock kernel reads it (`CONFIG_FW_LOADER_COMPRESS_ZSTD=y`). **Measured.**
 
 ## Open points

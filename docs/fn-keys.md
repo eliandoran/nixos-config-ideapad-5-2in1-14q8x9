@@ -9,7 +9,7 @@ Claims are marked **measured** (observed on the machine), **read** (from the fir
 The keyboard reports its special keys in two ways, and under Linux only part of one of them works.
 
 - **Most are ordinary HID keys**: mute, volume, screen brightness, calculator, Print Screen, the navigation keys on Fn and the arrows, and several keys that send a Windows shortcut. **Measured.** Under Linux the media keys and the calculator arrive with no help from this flake. **Measured.**
-- **Three keys send nothing over HID**: microphone mute, airplane mode and the star key. They exist only as events from the embedded controller, the path the keyboard backlight uses (`docs/keyboard-backlight.md`). **Measured.** Under Linux they do nothing without the embedded controller driver, which reports them when the kernel fixes are on (see [The events](#the-events)). **Measured.**
+- **Three keys send nothing over HID**: microphone mute, airplane mode and the star key. They exist only as events from the embedded controller, the path the keyboard backlight uses ([`docs/keyboard-backlight.md`](keyboard-backlight.md)). **Measured.** Under Linux they do nothing without the embedded controller driver, which reports them when the kernel fixes are on (see [The events](#the-events)). **Measured.**
 - **Fn lock is kept by the controller.** On Windows, Fn+Esc switches the top row between the two sets by itself and reports the change as an event. **Measured.**
 - **Under Linux the controller's Fn layer is inactive.** The top row sends F1 to F12 and needs Fn for the media keys, Fn+Esc does nothing and its LED stays off, Fn+Space types a space, and Fn+F7, Fn+F9, Fn+F10, Fn+F11 and the Print Screen key send no HID report at all. **Measured.**
 - **The cause is a mode the BIOS switches on by the name of the boot entry.** The controller runs its Fn layer only while bit 0 of its register `0x01` is set. The BIOS sets that bit when it starts a boot entry whose description contains `Windows Boot Manager` or `NVMe`, and for no other. **Read.** An entry called `NixOS` does not match, so everything started through it lacks the Fn layer, Windows included. **Measured.** See [The host mode](#the-host-mode).
@@ -20,7 +20,7 @@ The keyboard reports its special keys in two ways, and under Linux only part of 
 
 A logger ran on Windows while the keys were pressed left to right. It recorded:
 
-- the firmware's key event, `LENOVO_UTILITY_EVENT` (`docs/keyboard-backlight.md`), and the two fan-mode events;
+- the firmware's key event, `LENOVO_UTILITY_EVENT` ([`docs/keyboard-backlight.md`](keyboard-backlight.md)), and the two fan-mode events;
 - raw input from the built-in keyboard: key presses, and the reports of its consumer, system-control and radio collections.
 
 Two limits apply to what follows.
@@ -51,8 +51,8 @@ With Fn lock off, each key pressed alone. With Fn lock on, the same functions ne
 | after F12 | Right Win + Shift + S (the consumed key, seen under Linux) | HID keyboard |
 | after F12 | Print Screen | HID keyboard |
 
-- The microphone-mute key only reports. Windows does the muting in software, and the key holds no state of its own (`docs/audio.md`).
-- The keyboard has a radio-button collection and a system-control collection (`docs/keyboard-backlight.md`). Neither sent a report during the test: the airplane-mode key uses the controller event instead. **Measured.**
+- The microphone-mute key only reports. Windows does the muting in software, and the key holds no state of its own ([`docs/audio.md`](audio.md)).
+- The keyboard has a radio-button collection and a system-control collection ([`docs/keyboard-backlight.md`](keyboard-backlight.md)). Neither sent a report during the test: the airplane-mode key uses the controller event instead. **Measured.**
 - The consumed keys can be read under Linux with `evtest` or `libinput debug-events`, where nothing hides them.
 
 ## Fn combinations
@@ -60,7 +60,7 @@ With Fn lock off, each key pressed alone. With Fn lock on, the same functions ne
 **Measured.**
 
 - **Fn+Esc** toggles Fn lock. The controller reports code `0x02` when the top row becomes F1 to F12 (Fn lock on) and `0x03` when it becomes the special functions again.
-- **Fn+Space** cycles the keyboard backlight (`docs/keyboard-backlight.md`).
+- **Fn+Space** cycles the keyboard backlight ([`docs/keyboard-backlight.md`](keyboard-backlight.md)).
 - **Fn + the arrow keys** send Page Up, Page Down, Home and End as ordinary keys.
 - **Fn+B** sent the Break scan code. Ctrl may have been held at that moment, which turns Pause into Break, so whether the combination alone is Pause or Break is open.
 - **Fn + A, C, D, E, F and G** sent the plain letter.
@@ -68,7 +68,7 @@ With Fn lock off, each key pressed alone. With Fn lock on, the same functions ne
 
 ## The controller's key events
 
-The firmware turns sub-events of the controller's event `0x04` into codes (`docs/keyboard-backlight.md`). The sub-event numbers are **read** from the ACPI tables. The meaning is **measured** where it says so, and otherwise taken from mainline's `ideapad_keymap` (`drivers/platform/x86/lenovo/ideapad-laptop.c`), which handles the same WMI event (GUID `8FC0DE0C-B4E4-43FD-B0F3-8871711C1294`) on x86. **Read.**
+The firmware turns sub-events of the controller's event `0x04` into codes ([`docs/keyboard-backlight.md`](keyboard-backlight.md)). The sub-event numbers are **read** from the ACPI tables. The meaning is **measured** where it says so, and otherwise taken from mainline's `ideapad_keymap` (`drivers/platform/x86/lenovo/ideapad-laptop.c`), which handles the same WMI event (GUID `8FC0DE0C-B4E4-43FD-B0F3-8871711C1294`) on x86. **Read.**
 
 | Sub-event | Code | Meaning | In mainline |
 |---|---|---|---|
@@ -103,7 +103,7 @@ The keyboard behaves as if Fn lock were on, and the controller's own Fn function
 - **The top row alone sends F1 to F12.** F1, F4, F8 and F10 pressed alone gave `KEY_F1`, `KEY_F4`, `KEY_F8` and `KEY_F10`.
 - **With Fn, the HID functions work**: mute, volume down and up, brightness down and up (consumer usages `0xE2`, `0xEA`, `0xE9`, `0x70`, `0x6F`) and the calculator (`0x192`) arrive as `KEY_MUTE`, `KEY_VOLUMEDOWN`, `KEY_VOLUMEUP`, `KEY_BRIGHTNESSDOWN`, `KEY_BRIGHTNESSUP` and `KEY_CALC`.
 - **Fn+Esc does not toggle Fn lock.** It sends a plain Escape, and the Fn-lock LED stays off.
-- **Fn+Space sends Space.** The keyboard backlight does not change, nor does its register (`docs/keyboard-backlight.md`).
+- **Fn+Space sends Space.** The keyboard backlight does not change, nor does its register ([`docs/keyboard-backlight.md`](keyboard-backlight.md)).
 - **Fn+F7, Fn+F9, Fn+F10 and Fn+F11 send nothing.** Over the five seconds in which they were pressed, the hidraw node received no report at all. On Windows these keys send Windows shortcuts over HID, so the keyboard itself drops them under Linux.
 - **The key after F12 that sends Right Win + Shift works**, and Linux shows the key Windows consumed: it is `S`, so the key is Win+Shift+S, the Windows screenshot shortcut. A Print Screen key event was not seen.
 - **Fn+F4 (microphone mute), Fn+F8 (airplane mode) and the star key send nothing**, as on Windows, where they are controller events only.
@@ -113,8 +113,8 @@ All of this is what the controller's firmware does while its host mode is off (n
 
 Nothing is packaged for these keys.
 
-- **The controller's keys** need its events. The interrupt is not in the device tree (its pin is TLMM GPIO 66, see `docs/charging.md`), and reading the event register dequeues events, which the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) deliberately never does (`docs/keyboard-backlight.md`). A driver that handled the interrupt could report these codes with mainline's key codes, but only with the host mode on.
-- **The keyboard backlight** can be set without the keys, through the driver's LED (`docs/keyboard-backlight.md`).
+- **The controller's keys** need its events. The interrupt is not in the device tree (its pin is TLMM GPIO 66, see [`docs/charging.md`](charging.md)), and reading the event register dequeues events, which the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) deliberately never does ([`docs/keyboard-backlight.md`](keyboard-backlight.md)). A driver that handled the interrupt could report these codes with mainline's key codes, but only with the host mode on.
+- **The keyboard backlight** can be set without the keys, through the driver's LED ([`docs/keyboard-backlight.md`](keyboard-backlight.md)).
 
 ## The host mode
 
@@ -143,8 +143,8 @@ With the mode off:
 | The handler for Fn+Esc returns at once. | No Fn lock. |
 | The handlers for F7, F9, F10 and F11 return at once. | These four send nothing. |
 | The microphone-mute and airplane-mode keys still queue their events, with Fn. | They do: read by hand with the host mode on. |
-| The fan follows the performance curve, whatever the mode in register `0x07`. | The fan modes make no difference (`docs/thermals.md`). |
-| No charging events `0x9E` and `0x9F`. | Not tested. On Windows they were absent in such boots (`docs/charging.md`). |
+| The fan follows the performance curve, whatever the mode in register `0x07`. | The fan modes make no difference ([`docs/thermals.md`](thermals.md)). |
+| No charging events `0x9E` and `0x9F`. | Not tested. On Windows they were absent in such boots ([`docs/charging.md`](charging.md)). |
 
 What the right-hand column reports as seen was **measured** before the cause was known.
 
@@ -181,8 +181,8 @@ Every write the ACPI firmware can make to the controller at `0x76`. **Read**, fr
 | `0x01` | bit 1 cleared | the same, standby exit | on leaving standby |
 | `0x01` | bits 1 and 2 cleared | the same, screen on | when the display turns on |
 | `0x01` | `0x00`, which also ends the host mode | the region handler's `_REG`, on disconnect | when the operating system detaches from the bus region |
-| `0x05` | the event code | every key-event handler | on each key event (`docs/keyboard-backlight.md`) |
-| `0x07` | the fan mode | `SetSmartFanMode` | only when a driver calls it (`docs/thermals.md`) |
+| `0x05` | the event code | every key-event handler | on each key event ([`docs/keyboard-backlight.md`](keyboard-backlight.md)) |
+| `0x07` | the fan mode | `SetSmartFanMode` | only when a driver calls it ([`docs/thermals.md`](thermals.md)) |
 | `0x10`, `0x12` | a command and its argument | `GetDataByPackage` | only when a driver calls it |
 | `0xB2` to `0xFD` | the caller's argument | the ODM's manufacturing interface | only when a program calls it |
 
@@ -199,7 +199,7 @@ Taken from other projects, not checked on this machine.
 
 - **The boot path decides it, on another 83GH.** Jens Glathe, who owns one, reports that starting Windows directly from the firmware gives a working Fn lock and Fn layer, and that starting it through GRUB kills them, as does booting Linux (jglathe/linux_ms_dev_kit, discussion 37, 2026-09-28). The host mode explains this.
 - **A hard reset of the controller was reported to repair the same unit earlier**: battery disabled and unplugged, power button held for 60 s (same discussion, 2026-07-16). Nothing in the host mode needs one.
-- **The same report names the internal microphones as gated by the controller.** The host mode is not that gate: on Windows they recorded in a boot without it (`docs/audio.md`).
+- **The same report names the internal microphones as gated by the controller.** The host mode is not that gate: on Windows they recorded in a boot without it ([`docs/audio.md`](audio.md)).
 - **On the 83HL**, one owner reports Fn lock stuck on under Linux while Fn with the navigation keys works, and working on Windows; another reports it dead on both (discussion 36, 2026-06). Its controller is a different one (address `0x60`).
 - **No mainline driver fits.** The Qualcomm reference controller's driver (`drivers/platform/arm64/qcom-hamoa-ec.c`, same address `0x76` and GPIO 66) reads events with command `0x05` after enabling them with `0x35`, and reports suspend with `0x23`. None of these match the 83GH's registers as the ACPI tables use them, so the 83GH runs the ODM's own protocol. **Read.** Whether the 83GH answers those commands was not tried.
 
@@ -213,29 +213,30 @@ The first has been done, and it works. **Measured** on 2026-12-17 under 7.3.4, s
 - No event was read from register `0x00` in the 25 s after the write, and GPIO 66 stayed high. The expected `0x0A` was not seen.
 - **The bit does not survive a forced power-off**: after one, the register read `0x00` again and the write had to be repeated.
 
-The display froze on a blue screen during that session, while F7 was used to switch between an external monitor only and the extended desktop. F7 only sends the shortcut, so this is taken to be a fault in the display path, which has frozen on a blue screen before for another reason (`docs/video.md`), and not the embedded controller. **Inferred**; not reproduced, and the kernel log of that boot shows no display error.
+The display froze on a blue screen during that session, while F7 was used to switch between an external monitor only and the extended desktop. F7 only sends the shortcut, so this is taken to be a fault in the display path, which has frozen on a blue screen before for another reason ([`docs/video.md`](video.md)), and not the embedded controller. **Inferred**; not reproduced, and the kernel log of that boot shows no display error.
 
 The others have not been tried.
 
-1. **Set the bit by hand.** As root, with the bus number checked first (`docs/keyboard-backlight.md`):
+1. **Set the bit by hand.** As root, with the bus number checked first ([`docs/keyboard-backlight.md`](keyboard-backlight.md)):
 
-   ```sh
-   i2ctransfer -f -y 2 w1@0x76 0x01 r1        # expect 0x00
-   i2ctransfer -f -y 2 w2@0x76 0x01 0x01      # what the BIOS writes for Windows
-   ```
+    ```sh
+    i2ctransfer -f -y 2 w1@0x76 0x01 r1        # expect 0x00
+    i2ctransfer -f -y 2 w2@0x76 0x01 0x01      # what the BIOS writes for Windows
+    ```
 
-   The first command only reads. The second writes one byte, the same one to the same register as the BIOS. Wait up to half a minute for the 400 passes, then try Fn+Space, Fn+Esc and F7 to F11. Writing `0x00` goes back. Do that before restarting: whether the bit survives a restart from Linux is not known.
+    The first command only reads. The second writes one byte, the same one to the same register as the BIOS. Wait up to half a minute for the 400 passes, then try Fn+Space, Fn+Esc and F7 to F11. Writing `0x00` goes back. Do that before restarting: whether the bit survives a restart from Linux is not known.
+
 2. **What to watch while it is on.**
-   - The fan changes from the performance curve to the one `0x07` selects, which is balanced if nothing set it. Windows throttles the CPUs by case temperature and Linux does not (`docs/thermals.md`), so watch the temperatures under load. Writing `0x15` to `0x07` selects the performance curve again.
-   - The controller queues events that nothing reads. Its queue holds 16 and is emptied when it overflows. It does not hold the interrupt line low for an unread event: it repeats a short pulse every 20 passes of its loop until register `0x00` is read. So unread events should not stop the keys. **Read.**
-3. **Start through an entry with a matching name.** Rename the BIOS entry for Linux so that it contains `NVMe`, for example `NixOS NVMe`. This needs no kernel change and would also bring the Fn layer back to a Windows started from the systemd-boot menu. It writes a boot entry, so `docs/boot-loader.md` and the safety rules in `CLAUDE.md` apply. Avoid the exact name `Windows Boot Manager`: the BIOS treats an entry with that name specially and can rewrite its path.
+    - The fan changes from the performance curve to the one `0x07` selects, which is balanced if nothing set it. Windows throttles the CPUs by case temperature and Linux does not ([`docs/thermals.md`](thermals.md)), so watch the temperatures under load. Writing `0x15` to `0x07` selects the performance curve again.
+    - The controller queues events that nothing reads. Its queue holds 16 and is emptied when it overflows. It does not hold the interrupt line low for an unread event: it repeats a short pulse every 20 passes of its loop until register `0x00` is read. So unread events should not stop the keys. **Read.**
+3. **Start through an entry with a matching name.** Rename the BIOS entry for Linux so that it contains `NVMe`, for example `NixOS NVMe`. This needs no kernel change and would also bring the Fn layer back to a Windows started from the systemd-boot menu. It writes a boot entry, so [`docs/boot-loader.md`](boot-loader.md) and the safety rules in `CLAUDE.md` apply. Avoid the exact name `Windows Boot Manager`: the BIOS treats an entry with that name specially and can rewrite its path.
 
 ## The fix
 
 With `hardware.ideapad-83gh.kernel.fixes` on, the embedded controller driver (`modules/kernel-fixes/embedded-controller/`) keeps the controller in its host mode, whatever the boot entry is called:
 
 - It sets bit 0 of `0x01` when it binds and after a resume, and clears it when it unbinds and at shutdown. The other bits are left as they are.
-- It writes `0x15`, the performance mode, to register `0x07` at the same points, so that the fan keeps the curve it has without the host mode (`docs/thermals.md`). Left alone, the controller would switch to balanced.
+- It writes `0x15`, the performance mode, to register `0x07` at the same points, so that the fan keeps the curve it has without the host mode ([`docs/thermals.md`](thermals.md)). Left alone, the controller would switch to balanced.
 
 **Measured** on 2026-12-17 under 7.3.4, by replacing the loaded module: loading set `0x01` to `0x01` and `0x07` to `0x15`, the controller kept `0x15` for the 45 s watched, and unloading cleared bit 0. A boot with the driver has since been tested (see [The events](#the-events)). Not tested yet: a suspend and resume, and a shutdown.
 
@@ -246,7 +247,7 @@ In host mode the controller queues events. **Measured** on 2026-12-17 under 7.3.
 - **The three event keys arrive**: microphone mute as key event `0x04` with sub-event `0x84`, airplane mode with `0x85`, the star key with `0x70`, each within the 50 ms between reads.
 - **Fn lock arrives too** (`0x72` was read after Fn+Esc).
 - **The sub-event register holds only the latest sub-event.** Six key events that had queued up, from Fn+Space and Fn+Esc presses, were read one after the other and all six gave sub-event `0x72`, the last. So events queue and their sub-events do not.
-- **The interrupt line is GPIO 66**, as derived in `docs/charging.md`. With the pin claimed as an input and its edges logged, one press of the microphone-mute key gave eight edges 209 ms apart and then no more. The level, sampled about every 9 ms, never read low even with events waiting, so the pulse is short.
+- **The interrupt line is GPIO 66**, as derived in [`docs/charging.md`](charging.md). With the pin claimed as an input and its edges logged, one press of the microphone-mute key gave eight edges 209 ms apart and then no more. The level, sampled about every 9 ms, never read low even with events waiting, so the pulse is short.
 - **An unread event does not stay.** After those eight pulses the queue was empty when read, 15 s or so later. In the earlier run the six events had waited for less long. How long an event is kept was not measured.
 
 The driver handles them when the device tree gives the interrupt, which this flake's overlay does (GPIO 66, falling edge, pulled up):

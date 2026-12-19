@@ -7,14 +7,14 @@ This flake does not choose or configure a boot loader; that is the system config
 ## The machine
 
 - **Linux can write EFI variables**, with the device tree this flake builds. **Measured** on 2026-12-17 under 7.3.4:
-  - The kernel reaches the firmware's variable service through QSEECOM (`qcom_qseecom_uefisecapp`), which it allows by machine: the device tree's `lenovo,thinkpad-t14s` fallback compatible is on its list. It logs `efivars: Registered efivars operations`, and efivarfs is mounted read-write.
-  - A new one-byte non-volatile variable under a name and GUID of its own was created as root and read back. It was still there, with the same value, after a restart into Windows and another into Linux, and was then deleted.
-  - **No boot entry, boot order or other existing variable has been written from Linux here.** So `efibootmgr`, `bootctl install` and `boot.loader.efi.canTouchEfiVariables` are untested, though the owner of another 83GH creates his boot entry with `grub-install` (jglathe/linux_ms_dev_kit, discussion 37, 2025-07-31; taken from that project).
-  - An earlier version of this file said that Linux could not write them. What failed then was not recorded.
+    - The kernel reaches the firmware's variable service through QSEECOM (`qcom_qseecom_uefisecapp`), which it allows by machine: the device tree's `lenovo,thinkpad-t14s` fallback compatible is on its list. It logs `efivars: Registered efivars operations`, and efivarfs is mounted read-write.
+    - A new one-byte non-volatile variable under a name and GUID of its own was created as root and read back. It was still there, with the same value, after a restart into Windows and another into Linux, and was then deleted.
+    - **No boot entry, boot order or other existing variable has been written from Linux here.** So `efibootmgr`, `bootctl install` and `boot.loader.efi.canTouchEfiVariables` are untested, though the owner of another 83GH creates his boot entry with `grub-install` (jglathe/linux_ms_dev_kit, discussion 37, 2025-07-31; taken from that project).
+    - An earlier version of this file said that Linux could not write them. What failed then was not recorded.
 - **The firmware boot entry for Linux was made from Windows**: `bcdedit /copy {bootmgr} /d NixOS`, then `bcdedit /set <new id> path \EFI\systemd\systemd-bootaa64.efi`, then `bcdedit /set {fwbootmgr} displayorder <new id> /addlast`. **Measured.**
-- **The name of the boot entry decides whether the Fn layer works.** The BIOS switches the embedded controller into its host mode only for an entry whose description contains `Windows Boot Manager` or `NVMe` (`docs/fn-keys.md`). **Read.** An entry named `NixOS` does not qualify, and neither does anything started from its menu, Windows included. **Measured.**
-  - A name such as `NixOS NVMe` should qualify. **Inferred**, not tried. Do not use exactly `Windows Boot Manager`: the BIOS treats that entry specially and can rewrite its path. **Read.**
-  - The same switch turns on the charging events that make Windows drop the CPU clock (`docs/charging.md`).
+- **The name of the boot entry decides whether the Fn layer works.** The BIOS switches the embedded controller into its host mode only for an entry whose description contains `Windows Boot Manager` or `NVMe` ([`docs/fn-keys.md`](fn-keys.md)). **Read.** An entry named `NixOS` does not qualify, and neither does anything started from its menu, Windows included. **Measured.**
+    - A name such as `NixOS NVMe` should qualify. **Inferred**, not tried. Do not use exactly `Windows Boot Manager`: the BIOS treats that entry specially and can rewrite its path. **Read.**
+    - The same switch turns on the charging events that make Windows drop the CPU clock ([`docs/charging.md`](charging.md)).
 - The EFI system partition (ESP) is Windows' own, and small (256 MB on the unit measured). Sharing it means systemd-boot lives beside Windows' files. One of those is the Windows Boot Manager at the removable-media fallback path, `EFI/BOOT/bootaa64.efi`. It is byte-identical to `EFI/Microsoft/Boot/bootmgfw.efi`. **Measured.**
 - Kernels and initrds do not fit on that ESP for long, so the configuration this was found on keeps them on a separate XBOOTLDR partition mounted at `/boot`, with the ESP at `/efi`. That layout is a choice, not a requirement of the machine.
 
