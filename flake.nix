@@ -72,6 +72,27 @@
               }
             ];
           }).config.boot.kernelPackages.kernel;
+
+        # The documentation site, built from docs/ (`nix build .#docs`).
+        docs = pkgs.stdenvNoCC.mkDerivation {
+          name = "ideapad-83gh-docs";
+          src = nixpkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = nixpkgs.lib.fileset.unions [
+              ./zensical.toml
+              ./docs
+            ];
+          };
+          nativeBuildInputs = [ pkgs.zensical ];
+          buildPhase = "zensical build --strict";
+          installPhase = "cp -r site $out";
+        };
+      };
+
+      # Zensical, for previewing the documentation while editing it:
+      # `nix develop -c zensical serve`.
+      devShells.${system}.default = pkgs.mkShellNoCC {
+        packages = [ pkgs.zensical ];
       };
 
       # `nix fmt`

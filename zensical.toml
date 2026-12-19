@@ -1,0 +1,86 @@
+# Documentation site, built with Zensical from docs/.
+#   nix develop -c zensical serve   # preview at http://localhost:8000
+#   nix build .#docs                # the built site, in result/
+
+[project]
+site_name = "NixOS on the IdeaPad 5 2-in-1 (83GH)"
+site_description = "NixOS on the Lenovo IdeaPad 5 2-in-1 14Q8X9 (83GH, Snapdragon X Plus X1P42100)"
+repo_url = "https://github.com/eliandoran/nixos-config-ideapad-5-2in1-14q8x9"
+repo_name = "nixos-config-ideapad-5-2in1-14q8x9"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+site_dir = "site"
+
+nav = [
+  { "Home" = "index.md" },
+  { "Installing" = [
+    "platform-settings.md",
+    "boot-loader.md",
+    "firmware.md",
+    "kernel-build.md",
+  ] },
+  { "Hardware" = [
+    "display.md",
+    "audio.md",
+    "sensors.md",
+    "lid-switch.md",
+    "fn-keys.md",
+    "keyboard-backlight.md",
+    "thermals.md",
+    "charging.md",
+    "cpu.md",
+    "camera.md",
+    "video.md",
+    "fingerprint.md",
+  ] },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.code.copy",
+  "content.action.edit",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+# Kept to extensions that leave plain Markdown as written: no smart symbols,
+# carets, tildes or marks, which would rewrite register notation and
+# approximations in the hardware notes.
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
