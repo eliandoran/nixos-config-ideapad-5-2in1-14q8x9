@@ -140,12 +140,23 @@ Each file in [docs/](docs/) covers one part of the hardware: what is known, how 
 
 ## Credits
 
-This builds on other people's work:
+This builds on other people's work.
+
+Code this flake fetches or builds:
 
 - [Jens Glathe](https://github.com/jglathe/linux_ms_dev_kit) wrote the 83GH device tree, which is fetched unmodified.
+- Xilin Wu wrote the DisplayPort static HDR series behind 10-bit colour on the panel, fetched from the [linux-arm-msm archive](https://lore.kernel.org/linux-arm-msm/).
+- [Fady Ackad's hexagonrpc fork](https://github.com/FadyAckad/hexagonrpc) is the DSP file server the sensors run on, built on [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc).
 - [György Kurucz's x1e-nixos-config](https://github.com/kuruczgy/x1e-nixos-config) is where the platform settings come from.
-- [Fady Ackad's Surface Pro 11 work](https://github.com/FadyAckad/fedora-linux-surface-pro-11) and [hexagonrpc fork](https://github.com/FadyAckad/hexagonrpc) made the sensors possible.
-- The DisplayPort HDR series comes from its upstream authors and is fetched from the kernel mailing list archive.
+- [Linaro's audio topology](https://github.com/linux-msm/audioreach-topology) for the ThinkPad T14s, shipped in linux-firmware, runs the sound card. [alsa-ucm-conf](https://github.com/alsa-project/alsa-ucm-conf) provides the sound profile.
+
+Findings and ideas this work relied on:
+
+- [Fady Ackad's Surface Pro 11 project](https://github.com/FadyAckad/fedora-linux-surface-pro-11) for the sensor stack, its packaging and its failure modes, and for 10-bit colour.
+- [Tokor0/x1p42100-nixos](https://github.com/Tokor0/x1p42100-nixos) for the trimmed kernel configuration and the audio setup on the same chip.
+- [mich-de/ubuntu-ideapad-slim5x-83hl](https://github.com/mich-de/ubuntu-ideapad-slim5x-83hl) for ACPI and embedded controller findings on the IdeaPad Slim 5x, the closest related model.
+- [Dylan Van Assche's libssc](https://codeberg.org/DylanVanAssche/libssc), used to probe the sensors, and [iio-sensor-proxy](https://gitlab.freedesktop.org/hadess/iio-sensor-proxy), which turns them into screen rotation.
+- [bmfdec](https://github.com/pali/bmfdec), which decoded the WMI interface that led to the embedded controller's fan registers.
 
 ## Licence
 
