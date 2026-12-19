@@ -239,7 +239,7 @@ Tested on 2026-12-18 after a boot with the overlay and the fix, in which nothing
 
 Not tested yet:
 
-- suspend, and whether a fold wakes the laptop (the switch is not a wakeup source, but its pin is a wakeup pin);
+- whether a fold wakes the laptop from suspend (the switch is not a wakeup source, but its pin is a wakeup pin). The switch and rotation themselves work after a suspend (reported by the person testing, 2026-12-19);
 - what happens while the hinge axis is vertical.
 
 The switch needs no client of the sensor core. With `iio-sensor-proxy` stopped, two folds to stand or tablet and back gave four interrupts on GPIO 95, one per change. **Measured.** So tablet mode does not depend on the desktop running the proxy; only rotation does.
@@ -253,6 +253,11 @@ Before the switch was in the device tree, a daemon made one in user space from t
 The module therefore adds one to `/etc/libinput/local-overrides.quirks`, matched by bus, vendor, product and this model's DMI name. Checked with `libinput quirks list --data-dir`: it tags the keyboard internal and touches nothing else. With it, the keyboard is ignored in tablet mode (reported by the person testing, 2026-11-18, and again with the device tree switch on 2026-12-18).
 
 The touchpad needs nothing, since libinput pairs any touchpad not tagged external (**read**, from its source). It is ignored in stand and tablet posture (reported by the person testing, 2026-12-18).
+
+Two faults seen on 2026-12-19, both unexplained, in a session about a day old that had been through three suspends and one restart of `iio-sensor-proxy`:
+
+- **GNOME stopped rotating the screen in tablet mode.** The switch was on and the proxy reported each tilt to `monitor-sensor`, yet mutter's `PanelOrientationManaged` stayed false, also after the orientation lock was toggled. **Measured.** Mutter sets it only in touch mode, with an accelerometer known to it and a built-in panel (**read**, `update_panel_orientation_managed`, mutter 51). The proxy sends property changes only to clients that hold a claim on a sensor, and mutter holds none while the orientation is unmanaged (**read**, both sources), so a mutter that missed the accelerometer when the proxy was restarted under it would stay that way. That this is what happened is **inferred**, and not reproduced. A suspend is the less likely cause: after a reboot rotation worked again, and still did after one suspend and wake (reported by the person testing; the kernel log shows the suspend). The accelerometer stream itself survived the earlier suspends too.
+- **The touchpad moved the pointer only with two fingers**, for a while after the laptop was unfolded from tablet posture, and then recovered by itself (reported by the person testing). The touchpad's interrupt and the kernel log showed nothing wrong at the time. A touch left stuck from when libinput suspended the touchpad would fit. **Inferred**; not captured.
 
 ### Two other ways to get tablet mode
 
